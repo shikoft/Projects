@@ -1,0 +1,20 @@
+.env
+.env.*
+!.env.example
+.vercel/
+node_modules/
+client/dist/
+data/
+backups/
+*.log
+test-results/
+playwright-report/
+coverage/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.key
+
+# Generated legacy bundle and raw conversation notes are not release source.
+client/offline/
+docs/Dac-ta-goc.txt

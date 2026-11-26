@@ -1,0 +1,518 @@
+import { DatabaseSync } from 'node:sqlite';
+import { hash } from '../server/src/common.js';
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { randomBytes, randomUUID } from 'node:crypto';
+
+let dir, server, url, admin, staff, member, userId, sku;
+const pass = randomBytes(16).toString('hex'),
+  secret = randomBytes(24).toString('hex');
+const memberPass = randomBytes(8).toString('hex');
+const phone = '0901234567';
+const isoAt = ms => new Date(Date.now() + ms).toISOString();
+async function start() {
+  server = spawn(process.execPath, ['--import', './tests/gmail-fixture.js', 'server/src/index.js'], {
+    env: {
+      ...process.env,
+      DATABASE_URL: '',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      DATA_DIR: dir,
+      ADMIN_PASSWORD: pass,
+      STAFF_PASSWORD: pass,
+      SEPAY_API_KEY: secret,
+      GMAIL_USER: 'sender@example.test',
+      GMAIL_APP_PASSWORD: 'test-only',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error('Hết giờ khởi động')), 15000);
+    server.stdout.on('data', chunk => {
+      const m = chunk.toString().match(/http:\/\/127\.0\.0\.1:\d+/);
+      if (m) {
+        url = m[0];
+        clearTimeout(t);
+        ok();
+      }
+    });
+    server.once('exit', code => {
+      clearTimeout(t);
+      no(new Error('Máy chủ dừng ' + code));
+    });
+  });
+}
+async function stop() {
+  if (server && server.exitCode === null) {
+    const p = once(server, 'exit');
+    server.kill();
+    await p;
+  }
+}
+async function call(path, data, session, extra = {}) {
+  const r = await fetch(url + '/api/' + path, {
+    method: data === undefined ? 'GET' : 'POST',
+    headers: {
+      ...(data === undefined
+        ? {}
+        : { 'Content-Type': 'application/json', 'Idempotency-Key': randomUUID() }),
+      ...(session ? { Cookie: session } : {}),
+      ...extra,
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  return {
+    status: r.status,
+    data: await r.json(),
+    cookie: r.headers.get('set-cookie')?.split(';')[0],
+  };
+}
+async function good(path, data, session, extra) {
+  if (path === 'book' && !session) session = member;
+  const r = await call(path, data, session, extra);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  return r.data;
+}
+async function login(email) {
+  const r = await call('login', { email, password: pass });
+  assert.equal(r.status, 200);
+  return r.cookie;
+}
+const item = () => ({ id: sku, qty: 1, size: 'S' });
+const delivery = (over = {}) => ({
+  kind: 'DELIVERY',
+  name: 'Khách thử',
+  phone,
+  address: '10 Nguyễn Huệ',
+  method: 'COD',
+  items: [item()],
+  ...over,
+});
+async function steps(id, states) {
+  for (const state of states) await good('order-action', { id, state }, admin);
+}
+async function testCaptcha() {
+  const { key, image } = await good('captcha', {});
+  assert.ok(image.startsWith('data:image/svg+xml;base64,'));
+  const db = new DatabaseSync(join(dir, 'cafe.sqlite'));
+  try {
+    db.prepare('UPDATE captchas SET digest=? WHERE id=?').run(hash(key + 'abcde'), key);
+  } finally { db.close(); }
+  return { captchaKey: key, captcha: 'abcde' };
+}
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'covakhoi-test-'));
+  await start();
+  admin = await login('admin@covakhoi.local');
+  staff = await login('staff@covakhoi.local');
+  assert.equal((await call('register', { email: 'member@example.test' })).status, 401);
+  const mismatch = await call('register', {
+    ...(await testCaptcha()),
+    email: 'member@example.test',
+    name: 'Thành viên',
+    phone,
+    password: memberPass,
+    confirmPassword: 'different-password',
+  });
+  assert.equal(mismatch.status, 400);
+  assert.match(mismatch.data.error, /chưa khớp/);
+  const r = await call('register', {
+    ...(await testCaptcha()),
+    confirmPassword: memberPass,
+    email: 'member@example.test',
+    name: 'Thành viên',
+    phone,
+    password: memberPass,
+  });
+  member = r.cookie;
+  userId = r.data.user.id;
+  sku = (await good('bootstrap')).products[0].id;
+});
+after(async () => {
+  await stop();
+  if (dir) await rm(dir, { force: true, recursive: true });
+});
+test('48 món và các đường dẫn giao diện tải từ bản đóng gói', async () => {
+  const boot = await good('bootstrap');
+  assert.equal(boot.products.length, 48);
+  for (const path of [
+    '/',
+    '/menu',
+    '/booking',
+    '/track-order/DH',
+    '/staff',
+    '/admin',
+    '/account',
+    '/checkout',
+  ]) {
+    const r = await fetch(url + path);
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /id="root"/);
+  }
+  for (const path of [
+    ...new Set(boot.products.map(p => p.image)),
+    '/fonts/Poppins-Regular.ttf',
+    '/vendor/react-dom.min.js',
+  ])
+    assert.equal((await fetch(url + path)).status, 200, path);
+});
+test('phân quyền API, kiểm tra nguồn và phiên', async () => {
+  assert.equal((await call('manage')).status, 401);
+  assert.equal((await call('manage', undefined, staff)).status, 403);
+  assert.equal((await call('work', undefined, member)).status, 403);
+  assert.equal((await call('manage', { action: 'config', fee: 1 }, staff)).status, 403);
+  assert.equal(
+    (await call('manage', { action: 'config', fee: 1 }, admin, { Origin: 'https://other.example' }))
+      .status,
+    403
+  );
+});
+test('đơn khách vãng lai, tính giá máy chủ và gửi lại sau mất kết nối', async () => {
+  const key = randomUUID(),
+    b = delivery({ items: [{ ...item(), price: 1 }] });
+  const [x, y] = await Promise.all([
+    good('orders', b, null, { 'Idempotency-Key': key }),
+    good('orders', b, null, { 'Idempotency-Key': key }),
+  ]);
+  assert.equal(x.id, y.id);
+  assert.equal(x.total, 44000);
+  assert.equal((await call('track', { code: x.id, phone: '0988888888' })).status, 404);
+  assert.equal((await good('track', { code: x.id, phone })).state, 'PENDING');
+  await steps(x.id, ['CONFIRMED', 'PREPARING', 'READY', 'SHIPPING']);
+  assert.equal((await call('order-action', { id: x.id, state: 'COMPLETED' }, admin)).status, 409);
+  await good('pay', { id: x.payment.id, verified: true }, admin);
+  await steps(x.id, ['COMPLETED']);
+  assert.equal((await good('track', { code: x.id, phone })).payment.state, 'PAID');
+});
+test('hai lịch giao nhau chỉ có một lượt giữ, giờ sát nhau vẫn đặt được', async () => {
+  const b = {
+    tableid: 'B02',
+    start: isoAt(7200000),
+    end: isoAt(10800000),
+    name: 'A',
+    phone,
+    guests: 2,
+  };
+  const attempts = await Promise.all([call('book', b, member), call('book', b, member)]);
+  assert.deepEqual(attempts.map(x => x.status).sort(), [200, 409]);
+  const { booking, payment } = attempts.find(x => x.status === 200).data;
+  await good('pay', { id: payment.id, verified: true }, admin);
+  const t = (await good('work', undefined, admin)).tables.find(t => t.id === 'B02');
+  assert.equal(t.stateNow, 'AVAILABLE');
+  await good('book', { ...b, start: b.end, end: isoAt(14400000) });
+  assert.equal(
+    (await call('booking-action', { id: booking.id, action: 'CHECK_IN' }, staff)).status,
+    409
+  );
+});
+test('đến giờ giữ bàn, check-in, trả bàn, hoàn cọc và phiên bản bàn', async () => {
+  const r = await good('book', {
+    tableid: 'B03',
+    start: isoAt(-5000),
+    end: isoAt(3600000),
+    name: 'B',
+    phone,
+    guests: 2,
+  });
+  await good('pay', { id: r.payment.id, verified: true }, admin);
+  const table = async () => (await good('work', undefined, admin)).tables.find(t => t.id === 'B03');
+  assert.equal((await table()).stateNow, 'RESERVED');
+  assert.equal(
+    (await call('pos', { kind: 'DINE_IN', method: 'CASH', tableid: 'B03', items: [item()] }, staff))
+      .status,
+    409
+  );
+  await good('booking-action', { id: r.booking.id, action: 'CHECK_IN' }, staff);
+  const t = await table();
+  assert.equal(t.stateNow, 'OCCUPIED');
+  const o = await good(
+    'pos',
+    { kind: 'DINE_IN', method: 'CASH', tableid: 'B03', items: [item()] },
+    staff
+  );
+  assert.equal(
+    (await call('table', { id: t.id, state: 'CLEANING', version: t.version }, staff)).status,
+    409
+  );
+  await steps(o.id, ['CANCELLED']);
+  await good('table', { id: t.id, state: 'CLEANING', version: t.version }, staff);
+  assert.equal(
+    (await call('table', { id: t.id, state: 'AVAILABLE', version: t.version }, staff)).status,
+    409
+  );
+  await good('table', { id: t.id, state: 'AVAILABLE', version: (await table()).version }, staff);
+  assert.equal((await good('track', { code: r.booking.id, phone })).payment.state, 'REFUND_DUE');
+  await good('refund-finish', { id: r.payment.id, verified: true }, admin);
+});
+test('VietQR, webhook xác thực, nạp ví một lần, tích điểm, voucher và hoàn ví', async () => {
+  await good(
+    'manage',
+    {
+      action: 'config',
+      qr: true,
+      bank: 'vcb',
+      account: '0000000000',
+      holder: 'TEST',
+      earn: 100,
+    },
+    admin
+  );
+  const { payment } = await good('topup', { amount: 150000 }, member);
+  assert.match(payment.qrUrl, /970436-/);
+  assert.match(payment.qrUrl, /compact2.svg/);
+  const b = {
+    id: 111,
+    code: "SEPAY",
+    content: payment.id,
+    transferType: 'in',
+    accountNumber: '0000000000',
+    transferAmount: 150000,
+  };
+  assert.equal((await call('webhooks/sepay', b)).status, 401);
+  const h = { Authorization: 'Apikey ' + secret };
+  assert.equal((await call('webhooks/sepay', { ...b, transferAmount: 1 }, null, h)).status, 409);
+  const approval = { id: payment.id, verified: true };
+  assert.equal((await good('account', undefined, member)).wallet, 0);
+  assert.equal((await call('pay', approval, staff)).status, 403);
+  assert.ok(!(await good('work', undefined, staff)).payments.some(p => p.id === payment.id));
+  const replies = await Promise.all([
+    good('webhooks/sepay', b, null, h),
+    good('webhooks/sepay', b, null, h),
+  ]);
+  assert.equal(replies.length, 2);
+  assert.equal((await call('pay', approval, admin)).status, 409);
+  assert.equal((await good('account', undefined, member)).wallet, 150000);
+  const order = await good('orders', delivery({ method: 'WALLET' }), member);
+  assert.equal(order.payment.state, 'PAID');
+  assert.equal((await good('account', undefined, member)).points, 290);
+  await steps(order.id, ['CONFIRMED', 'PREPARING', 'READY', 'SHIPPING', 'COMPLETED']);
+  const a = await good('account', undefined, member);
+  assert.equal(a.points, 290);
+  assert.equal(a.wallet, 106000);
+  const { voucher } = await good('redeem', { id: a.rewards[0].id }, member);
+  const discounted = await good('orders', delivery({ method: 'WALLET', voucher }), member);
+  assert.equal(discounted.total, 39000);
+  await steps(discounted.id, ['CANCELLED']);
+  assert.equal((await good('account', undefined, member)).wallet, 106000);
+  await steps(order.id, ['CANCELLED']);
+  const fin = await good('account', undefined, member);
+  assert.equal(fin.wallet, 150000);
+  assert.equal(fin.points, -100);
+  assert.equal(fin.vouchers[0].state, 'AVAILABLE');
+});
+test('thiếu kho khi bắt đầu pha chế sẽ rollback toàn bộ', async () => {
+  const catalog = await good('manage', undefined, admin);
+  const milk = catalog.ingredients.find(i => i.id === 'milk');
+  await good(
+    'manage',
+    { action: 'stock', ingredient: 'milk', delta: -milk.quantity, reason: 'Kiểm kê' },
+    admin
+  );
+  const before = (await good('manage', undefined, admin)).ingredients.find(
+    i => i.id === 'bean'
+  ).quantity;
+  const o = await good(
+    'pos',
+    { kind: 'TAKEAWAY', method: 'CASH', items: [{ id: 'M06', qty: 1 }] },
+    staff
+  );
+  assert.equal((await call('order-action', { id: o.id, state: 'PREPARING' }, admin)).status, 409);
+  assert.equal(
+    (await good('manage', undefined, admin)).ingredients.find(i => i.id === 'bean').quantity,
+    before
+  );
+  assert.equal(
+    (await good('work', undefined, admin)).orders.find(x => x.id === o.id).state,
+    'CONFIRMED'
+  );
+});
+test('quản lý ca, báo cáo và dữ liệu sau khi khởi động lại', async () => {
+  await good('shift', { action: 'open', amount: 100000 }, admin);
+  const o = await good('pos', { kind: 'TAKEAWAY', method: 'CASH', items: [item()] }, admin);
+  await good('pay', { id: o.payment.id, verified: true }, admin);
+  await good('shift', { action: 'close', amount: 129000 }, admin);
+  await good(
+    'manage',
+    { action: 'expense', category: 'Khác', title: 'Điện', amount: 25000 },
+    admin
+  );
+  const report = await good(
+    'report?' + new URLSearchParams({ start: isoAt(-86400000), end: isoAt(86400000) }),
+    undefined,
+    admin
+  );
+  assert.equal(report.expenses, 25000);
+  assert.equal(report.net, 44000);
+  assert.equal(report.profit, report.net - report.cost - report.expenses);
+  assert.equal((await good('manage', undefined, admin)).shifts[0].expected, 129000);
+  await stop();
+  await start();
+  assert.equal((await good('account', undefined, member)).wallet, 150000);
+});
+test('phí khu vực, báo giá, khuyến mại, hạng và quà sinh nhật một lần', async () => {
+  await good(
+    'manage',
+    { action: 'config', zones: '{"Nội thành":22000}', silver: 10000, gold: 30000 },
+    admin
+  );
+  const promo = {
+    action: 'promo',
+    title: 'Giờ vui',
+    kind: 'PERCENT',
+    value: 10,
+    start: isoAt(-60000),
+    end: isoAt(3600000),
+  };
+  await good('manage', promo, admin);
+  assert.equal((await call('orders', delivery())).status, 400);
+  const q = await good('quote', { items: [item()], zone: 'Nội thành' });
+  assert.equal(q.fee, 22000);
+  assert.equal(q.discount, 2900);
+  const o = await good('orders', delivery({ zone: 'Nội thành' }));
+  assert.equal(q.total, o.total);
+  const birthday = '2000-' + new Date(Date.now() + 7 * 3600000).toISOString().slice(5, 7) + '-02';
+  await good('profile', { action: 'birthday', birthday }, member);
+  await good('profile', { action: 'birthday-gift' }, member);
+  assert.equal((await call('profile', { action: 'birthday-gift' }, member)).status, 400);
+});
+test('nhân viên báo món và thu tiền, xác nhận trễ và hoàn tiền thay vì chiếm bàn mới', async () => {
+  await good(
+    'manage',
+    {
+      action: 'staff',
+      email: 'bar@example.test',
+      password: pass,
+      name: 'Pha chế',
+
+    },
+    admin
+  );
+  const bar = await login('bar@example.test');
+  const o = await good('pos', { kind: 'TAKEAWAY', items: [item()], method: 'CASH' }, staff);
+
+  await good('order-action', { id: o.id, state: 'PREPARING' }, bar);
+  await good('pay', { id: o.payment.id, verified: true }, bar);
+  const b = {
+    tableid: 'B04',
+    start: isoAt(7200000),
+    end: isoAt(10800000),
+    name: 'C',
+    phone,
+    guests: 2,
+  };
+  const old = await good('book', b);
+  await good('booking-action', { id: old.booking.id, action: 'CANCEL' }, staff);
+  const current = await good('book', b);
+  const msg = {
+    id: 585,
+    code: old.payment.id,
+    transferType: 'in',
+    accountNumber: '0000000000',
+    transferAmount: old.payment.amount,
+  };
+  await good('webhooks/sepay', msg, null, { Authorization: 'Apikey ' + secret });
+  assert.equal((await good('track', { code: old.booking.id, phone })).payment.state, 'REFUND_DUE');
+  assert.equal((await good('track', { code: current.booking.id, phone })).state, 'HOLD');
+});
+
+test('khách trả trước chọn bàn sau đặt món, nhân viên xác nhận rời bàn', async () => {
+  const b = delivery({ kind: 'DINE_IN', method: 'QR', address: '' });
+  const quote = await good('quote', b);
+  assert.equal(quote.fee, 0);
+  const order = await good('orders', { ...b, expectedTotal: quote.total });
+  await good('pay', { id: order.payment.id, verified: true }, admin);
+  const table = (await good('tables')).find(t => !t.busy);
+  const seat = { code: order.id, phone, tableid: table.id };
+  assert.equal((await call('seat', { ...seat, phone: '0900000000' })).status, 404);
+  await good('seat', seat);
+  await good('seat', seat);
+  const other = await good('orders', { ...b, method: 'CASH' });
+  assert.equal((await call('seat', { ...seat, code: other.id })).status, 409);
+  await steps(order.id, ['CONFIRMED','PREPARING','READY','COMPLETED']);
+  const occupied = (await good('tables')).find(t => t.id === table.id);
+  assert.equal(occupied.state, 'OCCUPIED');
+  await good('table', { id: table.id, version: occupied.version, state: 'CLEANING' }, staff);
+  await good('table', { id: table.id, version: occupied.version + 1, state: 'AVAILABLE' }, staff);
+  assert.equal((await good('tables')).find(t => t.id === table.id).state, 'AVAILABLE');
+});
+
+test('đặt cọc cần tài khoản và giữ đúng thời lượng cấu hình', async () => {
+  const request = {start:isoAt(86400000),end:isoAt(90000000),name:'Khách cọc',phone,guests:2};
+  assert.equal((await call('book',request)).status,401);
+  const hold = (await good('bootstrap')).config.hold;
+  const r = await good('book',request,member);
+  assert.ok(r.booking.tableid);
+  assert.ok(Math.abs(Date.parse(r.booking.expiry)-Date.parse(r.booking.created)-hold*60000)<100);
+});
+
+
+test('CAPTCHA sau sáu lần đăng nhập sai và đếm lại sau đăng nhập thành công', async () => {
+  const email = 'member@example.test';
+  for (let n = 1; n <= 6; n++) {
+    const r = await call('login', { email, password: 'incorrect' });
+    assert.equal(r.status, 401);
+    assert.equal(r.data.captchaRequired, n > 5);
+  }
+  assert.equal((await call('login', { email, password: memberPass })).status, 401);
+  await good('login', { email, password: memberPass, ...(await testCaptcha()) });
+  assert.equal((await call('login', { email, password: 'incorrect' })).data.captchaRequired, false);
+});
+
+test('khôi phục bằng mã Gmail một lần, thu hồi phiên và báo đổi mật khẩu', async () => {
+  const email = 'member@example.test';
+  const mail = async () => (await readFile(join(dir, 'mail.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal((await good('forgot-password', { email })).retryAfter, 10);
+  await good('manage', { action: 'config', otpResendSeconds: 12 }, admin);
+  const retry = await good('forgot-password', { email });
+  assert.ok(retry.retryAfter > 0 && retry.retryAfter <= 12);
+  assert.equal((await mail()).length, 1);
+  const letter = (await mail()).at(-1);
+  assert.equal(letter.to, email);
+  const token = letter.text.match(/\b\d{6}\b/)[0];
+  const password = randomBytes(4).toString('hex');
+  await good('reset-password', { email, token, password });
+  assert.equal((await call('reset-password', { email, token, password })).status, 400);
+  assert.equal((await call('account', undefined, member)).status, 401);
+  assert.match((await mail()).at(-1).subject, /đã thay đổi/);
+  const session = await call('login', { email, password });
+  assert.equal(session.status, 200);
+  await good('password', { current: password, password: memberPass }, session.cookie);
+  assert.equal((await mail()).length, 3);
+});
+
+test('đổi thông tin liên hệ cần mã từ cả hai email khi đổi địa chỉ', async () => {
+  const email = 'member@example.test';
+  const session = (await call('login', { email, password: memberPass })).cookie;
+  const update = { email: 'new-member@example.test', phone: '0901234568', current: memberPass };
+  assert.equal((await call('profile', { ...update, action: 'contact' }, session)).status, 400);
+  await good('profile', { ...update, action: 'contact-request' }, session);
+  assert.equal((await good('account', undefined, session)).user.email, email);
+  const letters = (await readFile(join(dir, 'mail.jsonl'), 'utf8')).trim().split('\n').slice(-2).map(line => JSON.parse(line));
+  assert.deepEqual(letters.map(letter => letter.to), [email, update.email]);
+  const [oldCode, newCode] = letters.map(letter => letter.text.match(/\b\d{6}\b/)[0]);
+  const confirm = { action: 'contact-confirm', oldCode, newCode };
+  assert.equal((await call('profile', { ...confirm, newCode: 'invalid' }, session)).status, 400);
+  await good('profile', confirm, session);
+  assert.equal((await call('profile', confirm, session)).status, 400);
+  const account = await good('account', undefined, session);
+  assert.equal(account.user.email, update.email);
+  assert.equal(account.user.phone, update.phone);
+  await good('login', { email: update.email, password: memberPass });
+});
+
+test('chỉ quản trị viên được cấu hình Gmail, thông tin trả về không chứa mật khẩu', async () => {
+  const config = { action: 'gmail', sender: 'shop@example.test', displayname: 'Cỏ & Khói', appPassword: 'abcdefghijklmnop' };
+  assert.equal((await call('manage', config, staff)).status, 403);
+  await good('manage', config, admin);
+  const { gmail } = await good('manage', undefined, admin);
+  assert.ok(gmail.templates.reset.body.includes('{{otp}}'));
+  const { templates, ...settings } = gmail;
+  assert.deepEqual(settings, { sender: config.sender, displayname: config.displayname });
+  await good('manage', { ...config, appPassword: '', displayname: 'Quán' }, admin);
+  await good('forgot-password', { email: 'new-member@example.test' });
+});

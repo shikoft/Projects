@@ -1,0 +1,252 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Gate {
+  id String @id
+  version Int
+  @@map("gate")
+}
+
+model Users {
+  id String @id
+  email String @unique
+  passhash String
+  name String
+  phone String
+  role String
+  active Int
+  created String
+  @@map("users")
+}
+
+model Sessions {
+  id String @id
+  uid String
+  expires String
+  @@map("sessions")
+}
+
+model Config {
+  id String @id
+  data String
+  @@map("config")
+}
+
+model Products {
+  id String @id
+  name String
+  category String
+  price Int
+  description String
+  image String
+  recipe String
+  active Int
+  @@map("products")
+}
+
+model Ingredients {
+  id String @id
+  name String
+  unit String
+  quantity Int
+  minqty Int
+  unitcost Int
+  @@map("ingredients")
+}
+
+model Stocklog {
+  id String @id
+  ingredient String
+  delta Int
+  cost Int
+  reason String
+  supplier String
+  actor String
+  created String
+  @@map("stocklog")
+}
+
+model Tableshop {
+  id String @id
+  name String
+  capacity Int
+  area String
+  state String
+  visit String
+  version Int
+  @@map("tableshop")
+}
+
+model Bookings {
+  id String @id
+  tableid String
+  name String
+  phone String
+  guests Int
+  startat String
+  endat String
+  expiry String
+  state String
+  deposit Int
+  created String
+  @@map("bookings")
+}
+
+model Orders {
+  id String @id
+  uid String
+  tableid String
+  visit String
+  kind String
+  name String
+  phone String
+  address String
+  lines String
+  subtotal Int
+  fee Int
+  discount Int
+  total Int
+  cost Int
+  method String
+  state String
+  voucher String
+  created String
+  completed String
+  @@map("orders")
+}
+
+model Payments {
+  id String @id
+  purpose String
+  target String
+  amount Int
+  method String
+  state String
+  bank String
+  account String
+  holder String
+  providerid String? @unique
+  created String
+  paidat String
+  @@map("payments")
+}
+
+model Ledger {
+  id String @id
+  uid String
+  kind String
+  delta Int
+  reference String @unique
+  created String
+  @@map("ledger")
+}
+
+model Rewards {
+  id String @id
+  title String
+  points Int
+  kind String
+  value Int
+  active Int
+  @@map("rewards")
+}
+
+model Vouchers {
+  id String @id
+  uid String
+  reward String
+  title String
+  kind String
+  value Int
+  state String
+  @@map("vouchers")
+}
+
+model Expenses {
+  id String @id
+  title String
+  category String
+  amount Int
+  created String
+  actor String
+  @@map("expenses")
+}
+
+model Shifts {
+  id String @id
+  uid String
+  startat String
+  endat String
+  opening Int
+  counted Int
+  expected Int
+  @@map("shifts")
+}
+
+model Roster {
+  id String @id
+  uid String
+  startat String
+  endat String
+  note String
+  @@map("roster")
+}
+
+model Feedback {
+  id String @id
+  uid String
+  message String
+  created String
+  @@map("feedback")
+}
+
+model Audit {
+  id String @id
+  actor String
+  action String
+  target String
+  created String
+  @@map("audit")
+}
+
+model Requests {
+  id String @id
+  fingerprint String
+  result String
+  created String
+  @@map("requests")
+}
+
+model Promos {
+  id String @id
+  title String
+  kind String
+  value Int
+  startat String
+  endat String
+  active Int
+  @@map("promos")
+}
+
+model Saleslog {
+  id String @id
+  orderid String
+  gross Int
+  discount Int
+  fee Int
+  net Int
+  created String
+  @@map("saleslog")
+}
+
+model Profiles {
+  uid String @id
+  birthday String
+  grantedyear String
+  @@map("profiles")
+}

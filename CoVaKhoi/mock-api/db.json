@@ -1,0 +1,609 @@
+{
+  "products": [
+    {
+      "id": "M01",
+      "name": "Espresso",
+      "category": "Cà phê",
+      "price": 29000,
+      "description": "Cà phê rang đậm, hương hạt và hậu vị kéo dài.",
+      "image": "/images/espresso.webp",
+      "recipe": {
+        "bean": 18
+      },
+      "active": 1
+    },
+    {
+      "id": "M02",
+      "name": "Americano",
+      "category": "Cà phê",
+      "price": 32000,
+      "description": "Cà phê rang đậm, hương hạt và hậu vị kéo dài.",
+      "image": "/images/espresso.webp",
+      "recipe": {
+        "bean": 18
+      },
+      "active": 1
+    },
+    {
+      "id": "M03",
+      "name": "Cà phê đen đá",
+      "category": "Cà phê",
+      "price": 28000,
+      "description": "Cà phê rang đậm, hương hạt và hậu vị kéo dài.",
+      "image": "/images/espresso.webp",
+      "recipe": {
+        "bean": 18
+      },
+      "active": 1
+    },
+    {
+      "id": "M04",
+      "name": "Cold brew nguyên bản",
+      "category": "Cà phê",
+      "price": 42000,
+      "description": "Cà phê rang đậm, hương hạt và hậu vị kéo dài.",
+      "image": "/images/espresso.webp",
+      "recipe": {
+        "bean": 18
+      },
+      "active": 1
+    },
+    {
+      "id": "M05",
+      "name": "Cold brew cam",
+      "category": "Cà phê",
+      "price": 49000,
+      "description": "Cà phê rang đậm, hương hạt và hậu vị kéo dài.",
+      "image": "/images/espresso.webp",
+      "recipe": {
+        "bean": 18
+      },
+      "active": 1
+    },
+    {
+      "id": "M06",
+      "name": "Latte Cỏ & Khói",
+      "category": "Cà phê",
+      "price": 45000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M07",
+      "name": "Bạc xỉu",
+      "category": "Cà phê",
+      "price": 35000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M08",
+      "name": "Cà phê sữa đá",
+      "category": "Cà phê",
+      "price": 32000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M09",
+      "name": "Cà phê muối",
+      "category": "Cà phê",
+      "price": 39000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M10",
+      "name": "Cappuccino",
+      "category": "Cà phê",
+      "price": 45000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M11",
+      "name": "Latte caramel",
+      "category": "Cà phê",
+      "price": 49000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M12",
+      "name": "Mocha",
+      "category": "Cà phê",
+      "price": 48000,
+      "description": "Cà phê rang vừa hòa cùng sữa, vị tròn và dịu.",
+      "image": "/images/latte.webp",
+      "recipe": {
+        "bean": 18,
+        "milk": 130
+      },
+      "active": 1
+    },
+    {
+      "id": "M13",
+      "name": "Trà đào cam sả",
+      "category": "Trà trái cây",
+      "price": 42000,
+      "description": "Nền trà ủ thơm, kết hợp vị trái cây thanh mát.",
+      "image": "/images/tea.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M14",
+      "name": "Trà vải hoa nhài",
+      "category": "Trà trái cây",
+      "price": 45000,
+      "description": "Nền trà ủ thơm, kết hợp vị trái cây thanh mát.",
+      "image": "/images/tea.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M15",
+      "name": "Trà ô long mật ong",
+      "category": "Trà trái cây",
+      "price": 39000,
+      "description": "Nền trà ủ thơm, kết hợp vị trái cây thanh mát.",
+      "image": "/images/tea.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M16",
+      "name": "Trà quýt",
+      "category": "Trà trái cây",
+      "price": 42000,
+      "description": "Nền trà ủ thơm, kết hợp vị trái cây thanh mát.",
+      "image": "/images/tea.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M17",
+      "name": "Trà chanh vàng",
+      "category": "Trà trái cây",
+      "price": 35000,
+      "description": "Nền trà ủ thơm, kết hợp vị trái cây thanh mát.",
+      "image": "/images/tea.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M18",
+      "name": "Trà dứa nhiệt đới",
+      "category": "Trà trái cây",
+      "price": 43000,
+      "description": "Nền trà ủ thơm, kết hợp vị trái cây thanh mát.",
+      "image": "/images/tea.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M19",
+      "name": "Trà dâu tằm",
+      "category": "Trà trái cây",
+      "price": 44000,
+      "description": "Trà ủ lạnh với hương quả mọng và vị chua nhẹ.",
+      "image": "/images/berry.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M20",
+      "name": "Trà hibiscus",
+      "category": "Trà trái cây",
+      "price": 39000,
+      "description": "Trà ủ lạnh với hương quả mọng và vị chua nhẹ.",
+      "image": "/images/berry.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M21",
+      "name": "Trà lựu đỏ",
+      "category": "Trà trái cây",
+      "price": 45000,
+      "description": "Trà ủ lạnh với hương quả mọng và vị chua nhẹ.",
+      "image": "/images/berry.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M22",
+      "name": "Trà dâu hoa hồng",
+      "category": "Trà trái cây",
+      "price": 49000,
+      "description": "Trà ủ lạnh với hương quả mọng và vị chua nhẹ.",
+      "image": "/images/berry.webp",
+      "recipe": {
+        "tea": 6,
+        "fruit": 35
+      },
+      "active": 1
+    },
+    {
+      "id": "M23",
+      "name": "Matcha latte",
+      "category": "Matcha & sữa",
+      "price": 49000,
+      "description": "Bột trà xanh đánh mịn với nền sữa dịu nhẹ.",
+      "image": "/images/matcha.webp",
+      "recipe": {
+        "matcha": 4,
+        "milk": 170
+      },
+      "active": 1
+    },
+    {
+      "id": "M24",
+      "name": "Matcha dừa",
+      "category": "Matcha & sữa",
+      "price": 52000,
+      "description": "Bột trà xanh đánh mịn với nền sữa dịu nhẹ.",
+      "image": "/images/matcha.webp",
+      "recipe": {
+        "matcha": 4,
+        "milk": 170
+      },
+      "active": 1
+    },
+    {
+      "id": "M25",
+      "name": "Matcha dâu",
+      "category": "Matcha & sữa",
+      "price": 55000,
+      "description": "Bột trà xanh đánh mịn với nền sữa dịu nhẹ.",
+      "image": "/images/matcha.webp",
+      "recipe": {
+        "matcha": 4,
+        "milk": 170
+      },
+      "active": 1
+    },
+    {
+      "id": "M26",
+      "name": "Matcha kem muối",
+      "category": "Matcha & sữa",
+      "price": 55000,
+      "description": "Bột trà xanh đánh mịn với nền sữa dịu nhẹ.",
+      "image": "/images/matcha.webp",
+      "recipe": {
+        "matcha": 4,
+        "milk": 170
+      },
+      "active": 1
+    },
+    {
+      "id": "M27",
+      "name": "Matcha yến mạch",
+      "category": "Matcha & sữa",
+      "price": 57000,
+      "description": "Bột trà xanh đánh mịn với nền sữa dịu nhẹ.",
+      "image": "/images/matcha.webp",
+      "recipe": {
+        "matcha": 4,
+        "milk": 170
+      },
+      "active": 1
+    },
+    {
+      "id": "M28",
+      "name": "Sữa tươi đường đen",
+      "category": "Matcha & sữa",
+      "price": 42000,
+      "description": "Sữa tươi béo nhẹ và một lớp bọt mịn.",
+      "image": "/images/milk.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M29",
+      "name": "Sữa tươi caramel",
+      "category": "Matcha & sữa",
+      "price": 39000,
+      "description": "Sữa tươi béo nhẹ và một lớp bọt mịn.",
+      "image": "/images/milk.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M30",
+      "name": "Hojicha latte",
+      "category": "Matcha & sữa",
+      "price": 49000,
+      "description": "Sữa tươi béo nhẹ và một lớp bọt mịn.",
+      "image": "/images/milk.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M31",
+      "name": "Sữa tươi vani",
+      "category": "Matcha & sữa",
+      "price": 38000,
+      "description": "Sữa tươi béo nhẹ và một lớp bọt mịn.",
+      "image": "/images/milk.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M32",
+      "name": "Cacao sữa",
+      "category": "Matcha & sữa",
+      "price": 42000,
+      "description": "Cacao đậm vị trên nền sữa thanh.",
+      "image": "/images/cacao.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M33",
+      "name": "Chocolate kem muối",
+      "category": "Matcha & sữa",
+      "price": 49000,
+      "description": "Cacao đậm vị trên nền sữa thanh.",
+      "image": "/images/cacao.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M34",
+      "name": "Chocolate bạc hà",
+      "category": "Matcha & sữa",
+      "price": 47000,
+      "description": "Cacao đậm vị trên nền sữa thanh.",
+      "image": "/images/cacao.webp",
+      "recipe": {
+        "milk": 180,
+        "syrup": 15
+      },
+      "active": 1
+    },
+    {
+      "id": "M35",
+      "name": "Cam ép",
+      "category": "Nước ép & sinh tố",
+      "price": 39000,
+      "description": "Trái cây xay hoặc ép tươi theo từng ly.",
+      "image": "/images/juice.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M36",
+      "name": "Dứa ép",
+      "category": "Nước ép & sinh tố",
+      "price": 35000,
+      "description": "Trái cây xay hoặc ép tươi theo từng ly.",
+      "image": "/images/juice.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M37",
+      "name": "Ổi ép",
+      "category": "Nước ép & sinh tố",
+      "price": 39000,
+      "description": "Trái cây xay hoặc ép tươi theo từng ly.",
+      "image": "/images/juice.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M38",
+      "name": "Nước chanh dây",
+      "category": "Nước ép & sinh tố",
+      "price": 36000,
+      "description": "Trái cây xay hoặc ép tươi theo từng ly.",
+      "image": "/images/juice.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M39",
+      "name": "Sinh tố xoài",
+      "category": "Nước ép & sinh tố",
+      "price": 45000,
+      "description": "Trái cây xay hoặc ép tươi theo từng ly.",
+      "image": "/images/juice.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M40",
+      "name": "Sinh tố bơ",
+      "category": "Nước ép & sinh tố",
+      "price": 49000,
+      "description": "Trái cây xay hoặc ép tươi theo từng ly.",
+      "image": "/images/juice.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M41",
+      "name": "Sinh tố dâu",
+      "category": "Nước ép & sinh tố",
+      "price": 48000,
+      "description": "Trái cây xay cùng đá mịn, vị chua ngọt tự nhiên.",
+      "image": "/images/smoothie.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M42",
+      "name": "Sinh tố việt quất",
+      "category": "Nước ép & sinh tố",
+      "price": 52000,
+      "description": "Trái cây xay cùng đá mịn, vị chua ngọt tự nhiên.",
+      "image": "/images/smoothie.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M43",
+      "name": "Sinh tố thanh long",
+      "category": "Nước ép & sinh tố",
+      "price": 46000,
+      "description": "Trái cây xay cùng đá mịn, vị chua ngọt tự nhiên.",
+      "image": "/images/smoothie.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M44",
+      "name": "Sinh tố chuối dâu",
+      "category": "Nước ép & sinh tố",
+      "price": 49000,
+      "description": "Trái cây xay cùng đá mịn, vị chua ngọt tự nhiên.",
+      "image": "/images/smoothie.webp",
+      "recipe": {
+        "fruit": 180
+      },
+      "active": 1
+    },
+    {
+      "id": "M45",
+      "name": "Bánh tiramisu",
+      "category": "Bánh ngọt",
+      "price": 45000,
+      "description": "Một phần bánh nhỏ dùng cùng cà phê hoặc trà.",
+      "image": "/images/cake.webp",
+      "recipe": {
+        "pastry": 1
+      },
+      "active": 1
+    },
+    {
+      "id": "M46",
+      "name": "Bánh chocolate",
+      "category": "Bánh ngọt",
+      "price": 39000,
+      "description": "Một phần bánh nhỏ dùng cùng cà phê hoặc trà.",
+      "image": "/images/cake.webp",
+      "recipe": {
+        "pastry": 1
+      },
+      "active": 1
+    },
+    {
+      "id": "M47",
+      "name": "Bánh phô mai",
+      "category": "Bánh ngọt",
+      "price": 42000,
+      "description": "Một phần bánh nhỏ dùng cùng cà phê hoặc trà.",
+      "image": "/images/cake.webp",
+      "recipe": {
+        "pastry": 1
+      },
+      "active": 1
+    },
+    {
+      "id": "M48",
+      "name": "Bánh mousse dâu",
+      "category": "Bánh ngọt",
+      "price": 45000,
+      "description": "Một phần bánh nhỏ dùng cùng cà phê hoặc trà.",
+      "image": "/images/cake.webp",
+      "recipe": {
+        "pastry": 1
+      },
+      "active": 1
+    }
+  ]
+}
