@@ -1,6 +1,9 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+// Increment this only with a reviewed schema migration. gate.version records a completed initialization.
+const schemaVersion = 1;
+
 function adapter(execute, query) {
   const all = (sql, ...args) => query(sql, args);
   return {
@@ -21,6 +24,15 @@ function adapter(execute, query) {
           ')',
         Object.values(row)
       ),
+    addMany: (table, rows) => {
+      if (!rows.length) return Promise.resolve(0);
+      const columns = Object.keys(rows[0]);
+      return execute(
+        'INSERT INTO ' + table + ' (' + columns.join(',') + ') VALUES ' +
+          rows.map(() => '(' + columns.map(() => '?').join(',') + ')').join(','),
+        rows.flatMap(row => columns.map(column => row[column]))
+      );
+    },
   };
 }
 export async function openDatabase() {
@@ -45,8 +57,13 @@ export async function openDatabase() {
         const tx = wrap(con);
         // Multiple function instances can initialize the same PostgreSQL schema.
         await tx.run('SELECT pg_advisory_xact_lock(193481307)');
+        const existing = await tx.one("SELECT to_regclass('gate')::text AS name");
+        const gate = existing?.name ? await tx.one("SELECT version FROM gate WHERE id='store'") : null;
+        if (gate?.version === schemaVersion) return;
+        if (gate?.version > schemaVersion) throw new Error('DATABASE_SCHEMA_VERSION_UNSUPPORTED');
         for (const statement of statements) await tx.run(statement);
         await tx.run("INSERT INTO gate VALUES ('store',0) ON CONFLICT (id) DO NOTHING");
+        await tx.run("UPDATE gate SET version=? WHERE id='store'", schemaVersion);
       }, { timeout: 20000 });
     } catch (error) {
       await client.$disconnect();

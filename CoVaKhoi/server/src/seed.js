@@ -43,7 +43,7 @@ export async function seed(tx) {
     });
     if (!process.env[key]) console.log('Tài khoản lần đầu | ' + email + ' | ' + pass);
   }
-  for (const [key, name, unit, q, min, cost] of [
+  const ingredients = [
     ['bean', 'Hạt cà phê', 'g', 18000, 2000, 210],
     ['tea', 'Trà lá', 'g', 9000, 700, 150],
     ['matcha', 'Bột matcha', 'g', 4000, 450, 850],
@@ -51,14 +51,17 @@ export async function seed(tx) {
     ['fruit', 'Trái cây', 'g', 27000, 2800, 49],
     ['syrup', 'Syrup', 'ml', 6000, 500, 52],
     ['pastry', 'Bánh thành phẩm', 'phần', 60, 8, 13000],
-  ])
-    await tx.add('ingredients', { id: key, name, unit, quantity: q, minqty: min, unitcost: cost });
+  ];
+  await tx.addMany('ingredients', ingredients.map(([key, name, unit, q, min, cost]) => ({
+    id: key, name, unit, quantity: q, minqty: min, unitcost: cost,
+  })));
   const { products } = JSON.parse(
     readFileSync(new URL('../../mock-api/db.json', import.meta.url), 'utf8')
   );
-  for (const p of products) await tx.add('products', { ...p, recipe: JSON.stringify(p.recipe) });
-  for (let i = 1; i <= 12; i++)
-    await tx.add('tableshop', {
+  await tx.addMany('products', products.map(p => ({ ...p, recipe: JSON.stringify(p.recipe) })));
+  await tx.addMany('tableshop', Array.from({ length: 12 }, (_, index) => {
+    const i = index + 1;
+    return {
       id: 'B' + String(i).padStart(2, '0'),
       name: 'Bàn ' + String(i).padStart(2, '0'),
       capacity: i < 5 ? 2 : i < 10 ? 4 : 6,
@@ -66,14 +69,17 @@ export async function seed(tx) {
       state: 'AVAILABLE',
       visit: '',
       version: 0,
-    });
-  for (const [title, points, kind, value] of [
+    };
+  }));
+  const rewards = [
     ['Giảm 5.000đ', 100, 'FIXED', 5000],
     ['Giảm 10%', 250, 'PERCENT', 10],
     ['Tặng topping', 500, 'TOPPING', 5000],
     ['Tặng một ly Latte Cỏ & Khói', 800, 'LATTE', 45000],
-  ])
-    await tx.add('rewards', { id: id(), title, points, kind, value, active: 1 });
+  ];
+  await tx.addMany('rewards', rewards.map(([title, points, kind, value]) => ({
+    id: id(), title, points, kind, value, active: 1,
+  })));
 }
 export const config = async tx => ({
   ...defaults,

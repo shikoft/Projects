@@ -4,7 +4,7 @@
   "outputDirectory": "client/dist",
   "regions": ["sin1"],
   "functions": {
-    "api/handler.js": { "maxDuration": 60, "includeFiles": "{server/schema.sql,mock-api/db.json,server/src/bank-codes.json,node_modules/svg-captcha/fonts/**,node_modules/.prisma/client/**}" }
+    "api/handler.js": { "regions": ["sin1"], "maxDuration": 60, "includeFiles": "{server/schema.sql,mock-api/db.json,server/src/bank-codes.json,node_modules/svg-captcha/fonts/**,node_modules/.prisma/client/**}" }
   },
   "rewrites": [
     { "source": "/api/webhooks/sepay", "destination": "/api/handler?operation=webhooks/sepay" },
