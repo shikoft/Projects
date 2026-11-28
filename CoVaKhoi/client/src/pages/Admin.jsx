@@ -8,6 +8,7 @@ import {
   Field,
   Select,
   DataTable,
+  RemoteDataTable,
   Notice,
   Stat,
   useRemote,
@@ -132,7 +133,7 @@ function Dashboard({ admin }) {
     end: new Date(b).toISOString(),
   });
   const { data, error } = useRemote('report?' + query),
-    work = useRemote('work');
+    work = useRemote('work?compact=1');
   const titles = {
     gross: 'Tiền món trước giảm',
     discount: 'Chiết khấu',
@@ -225,12 +226,12 @@ function Dashboard({ admin }) {
                 <small>23h</small>
               </div>
               <h3>Món bán chạy</h3>
-              <DataTable columns={['Món', 'Số lượng']} rows={data.top} />
+              <DataTable columns={['Món', 'Số lượng']} rows={data.top} paginate={false} />
             </div>
             <div className="panel">
               <h2>Thu chi trong kỳ</h2>
               <DataTable
-                columns={['Chỉ số', 'Giá trị']}
+                columns={['Chỉ số', 'Giá trị']} paginate={false}
                 rows={rows.map(([t, v]) => [t, t === 'Đơn hoàn thành' ? v : fmt(v)])}
               />
             </div>
@@ -260,7 +261,7 @@ function matchesPerson(user, query) {
 }
 
 export default function Admin() {
-  const { data, error } = useRemote('manage'),
+  const { data, error } = useRemote('manage?compact=1'),
     { toast } = useStore(),
     [tab, T] = useState('Tổng quan'),
     [workerQuery, setWorkerQuery] = useState(''),
@@ -367,7 +368,7 @@ export default function Admin() {
               </div>
               <div className="catalogList">
               <DataTable
-                empty="Không tìm thấy món phù hợp."
+                empty="Không tìm thấy món phù hợp." resetKey={productQuery} label="món"
                 columns={['Món', 'Danh mục', 'Giá', 'Trạng thái', '']}
                 rows={matchingProducts.map(p => [
                   <>{p.name}<small>{p.id}</small></>,
@@ -425,15 +426,15 @@ export default function Admin() {
                 ])}
               />
               <h3>Lịch sử kho</h3>
-              <DataTable
+              <RemoteDataTable resource="admin-stocklog"
                 columns={['Ngày', 'Nguyên liệu', 'Số lượng', 'Đơn giá', 'Lý do / nhà cung cấp']}
-                rows={data.stocklog.map(s => [
+                row={s => [
                   dt(s.created),
                   ing(s.ingredient),
                   s.delta,
                   fmt(s.cost),
                   s.reason + ' ' + s.supplier,
-                ])}
+                ]}
               />
             </div>
           )}
@@ -454,9 +455,9 @@ export default function Admin() {
                   Ghi chi
                 </button>
               </div>
-              <DataTable
+              <RemoteDataTable resource="admin-expenses"
                 columns={['Ngày', 'Khoản chi', 'Nhóm', 'Số tiền']}
-                rows={data.expenses.map(x => [dt(x.created), x.title, x.category, fmt(x.amount)])}
+                row={x => [dt(x.created), x.title, x.category, fmt(x.amount)]}
               />
             </div>
           )}
@@ -482,7 +483,7 @@ export default function Admin() {
                   value={workerQuery} onChange={e => setWorkerQuery(e.target.value)} />
               </label>
               <DataTable
-                columns={['Tên', 'Email', 'Vai trò', 'Trạng thái']}
+                columns={['Tên', 'Email', 'Vai trò', 'Trạng thái']} resetKey={workerQuery} label="nhân viên"
                 rows={workers.filter(u => matchesPerson(u, workerQuery)).map(u => [
                   u.name,
                   u.email,
@@ -517,21 +518,21 @@ export default function Admin() {
                   Phân ca
                 </button>
               </div>
-              <DataTable
+              <RemoteDataTable resource="admin-roster"
                 columns={['Nhân viên', 'Bắt đầu', 'Kết thúc', 'Ghi chú']}
-                rows={data.roster.map(r => [who(r.uid), dt(r.startat), dt(r.endat), r.note])}
+                row={r => [who(r.uid), dt(r.startat), dt(r.endat), r.note]}
               />
               <h3>Đối soát ca</h3>
-              <DataTable
+              <RemoteDataTable resource="admin-shifts"
                 columns={['Nhân viên', 'Vào ca', 'Ra ca', 'Quỹ đầu', 'Dự kiến', 'Đếm thực tế']}
-                rows={data.shifts.map(s => [
+                row={s => [
                   who(s.uid),
                   dt(s.startat),
                   dt(s.endat),
                   fmt(s.opening),
                   fmt(s.expected),
                   fmt(s.counted),
-                ])}
+                ]}
               />
             </div>
           )}
@@ -544,15 +545,15 @@ export default function Admin() {
                   value={memberQuery} onChange={e => setMemberQuery(e.target.value)} />
               </label>
               <DataTable
-                columns={['Họ tên', 'Email', 'Điện thoại']}
+                columns={['Họ tên', 'Email', 'Điện thoại']} resetKey={memberQuery} label="thành viên"
                 rows={data.users
                   .filter(u => u.role === 'CUSTOMER' && matchesPerson(u, memberQuery))
                   .map(u => [u.name, u.email, u.phone])}
               />
               <h3>Phản hồi khách hàng</h3>
-              <DataTable
+              <RemoteDataTable resource="admin-feedback"
                 columns={['Khách', 'Ngày', 'Nội dung']}
-                rows={data.feedback.map(f => [who(f.uid), dt(f.created), f.message])}
+                row={f => [who(f.uid), dt(f.created), f.message]}
               />
             </div>
           )}
@@ -702,9 +703,9 @@ export default function Admin() {
           {tab === 'Nhật ký' && (
             <div className="panel">
               <h2>Nhật ký thao tác</h2>
-              <DataTable
+              <RemoteDataTable resource="admin-audit"
                 columns={['Thời gian', 'Người dùng', 'Thao tác', 'Đối tượng']}
-                rows={data.audit.map(a => [dt(a.created), who(a.actor), a.action, a.target])}
+                row={a => [dt(a.created), who(a.actor), a.action, a.target]}
               />
             </div>
           )}

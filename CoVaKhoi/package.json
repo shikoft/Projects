@@ -16,16 +16,23 @@
     "backup": "node --env-file-if-exists=.env scripts/backup.js"
   },
   "dependencies": {
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@hookform/resolvers": "5.9.2",
+    "@mui/material": "7.3.11",
     "@prisma/client": "6.19.3",
+    "axios": "1.21.1",
     "express": "5.1.0",
     "nodemailer": "^10.6.1",
     "prisma": "6.19.3",
     "react": "18.2.0",
     "react-dom": "18.2.0",
+    "react-hook-form": "7.92.0",
     "react-router-dom": "5.3.4",
     "socket.io": "4.8.1",
     "svg-captcha": "^1.4.0",
-    "vite": "6.4.6"
+    "vite": "6.4.6",
+    "yup": "1.7.1"
   },
   "devDependencies": {
     "playwright": "1.62.1"

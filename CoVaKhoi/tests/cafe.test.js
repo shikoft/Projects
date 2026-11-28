@@ -521,3 +521,42 @@ test('chỉ quản trị viên được cấu hình Gmail, thông tin trả về
   await good('manage', { ...config, appPassword: '', displayname: 'Quán' }, admin);
   await good('forgot-password', { email: 'new-member@example.test' });
 });
+
+test('server pagination protects roles, exposes full audit history and clamps bounds', async () => {
+  const db = new DatabaseSync(join(dir, 'cafe.sqlite'));
+  try {
+    const insert = db.prepare('INSERT INTO audit (id,actor,action,target,created) VALUES (?,?,?,?,?)');
+    db.exec('BEGIN');
+    for (let i = 0; i < 265; i++) insert.run('PAGING-' + String(i).padStart(4,'0'), userId, 'fixture', '', '2025-01-01T00:00:00.000Z');
+    db.exec('COMMIT');
+  } finally { db.close(); }
+  const route = 'list?resource=admin-audit&pageSize=10&page=';
+  assert.equal((await call(route+'1')).status,401);
+  assert.equal((await call(route+'1',undefined,staff)).status,403);
+  const first = await good(route+'1',undefined,admin);
+  const second = await good(route+'2',undefined,admin);
+  assert.ok(first.total >= 265);
+  assert.equal(first.rows.length,10);
+  assert.equal(first.pages,Math.ceil(first.total/10));
+  assert.ok(second.rows.every(x => !first.rows.some(y => y.id===x.id)));
+  const last = await good(route+'9999',undefined,admin);
+  assert.equal(last.page,last.pages);
+  assert.ok(last.rows.length>0 && last.rows.length<=10);
+  assert.equal((await call('list?resource=admin-audit&pageSize=500',undefined,admin)).status,400);
+  assert.equal((await call('list?resource=staff-topups',undefined,staff)).status,403);
+  assert.equal((await call('list?resource=member-orders',undefined,staff)).status,403);
+  const compact = await good('manage?compact=1',undefined,admin);
+  assert.equal(compact.audit.length,0);
+  assert.ok(compact.products.length>0);
+  const staffOrders=await good('list?resource=staff-orders&filter=ALL&pageSize=6',undefined,staff);
+  assert.ok(staffOrders.rows.length<=6);
+  assert.ok(staffOrders.rows.every(x=>Array.isArray(x.lines)));
+  const work=await good('work?compact=1',undefined,staff);
+  assert.equal(work.orders.length,0);
+});
+test('client page bounds clamp deleted pages and handle empty lists', async () => {
+  const {pageBounds} = await import('../client/src/pagination.js');
+  assert.deepEqual(pageBounds(48,2,12),{page:2,pages:4,start:12,end:24});
+  assert.deepEqual(pageBounds(13,9,12),{page:2,pages:2,start:12,end:13});
+  assert.deepEqual(pageBounds(0,5,12),{page:1,pages:1,start:0,end:0});
+});

@@ -243,7 +243,15 @@ test('public pages remain usable at a 390px mobile viewport', browserOptions, as
     await page.getByRole('button', { name: 'Điều hướng', exact: true }).click();
     await page.locator('.mainnav').getByRole('link', { name: 'Thực đơn', exact: true }).click();
     await page.getByRole('heading', { name: 'Thực đơn', exact: true }).waitFor();
-    assert.equal(await page.locator('.cards .product').count(), 48);
+    assert.equal(await page.locator('.cards .product').count(), 12);
+    await page.getByRole('button', { name: 'Trang 2', exact: true }).click();
+    assert.equal(await page.locator('.cards .product').count(), 12);
+    await page.getByLabel('Số mục mỗi trang – món').selectOption('24');
+    assert.equal(await page.locator('.cards .product').count(), 24);
+    await page.getByLabel('Tìm thức uống').fill('khong-co-mon-test');
+    await page.getByText('Chưa có món phù hợp.').waitFor();
+    await page.getByLabel('Tìm thức uống').fill('');
+    assert.equal(await page.locator('.cards .product').count(), 24);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
     await page.locator('.cards .product .add').first().click();
     await page.getByRole('dialog').getByRole('button', { name: /Thêm món/ }).click();

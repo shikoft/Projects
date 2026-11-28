@@ -21,7 +21,7 @@ export const cleanUser = u =>
   u
     ? { id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, active: u.active }
     : null;
-export async function account(tx, u) {
+export async function account(tx, u, compact = false) {
   const cfg = await config(tx);
   const profile = await tx.one('SELECT birthday FROM profiles WHERE uid=?', u.id);
   const paid = await tx.one(
@@ -36,17 +36,18 @@ export async function account(tx, u) {
     user: cleanUser(u),
     wallet: await balance(tx, u.id, 'WALLET'),
     points: await balance(tx, u.id, 'POINTS'),
-    ledger: await tx.all('SELECT * FROM ledger WHERE uid=? ORDER BY created DESC', u.id),
+    ...(compact ? { orderCount: Number((await tx.one('SELECT COUNT(*) AS n FROM orders WHERE uid=?',u.id)).n) } : {}),
+    ledger: compact ? [] : await tx.all('SELECT * FROM ledger WHERE uid=? ORDER BY created DESC', u.id),
     vouchers: await tx.all('SELECT * FROM vouchers WHERE uid=? ORDER BY id', u.id),
     rewards: await tx.all('SELECT * FROM rewards WHERE active=1 ORDER BY points'),
-    orders: await tx.all(
+    orders: compact ? [] : await tx.all(
       'SELECT id,total,state,phone,created FROM orders WHERE uid=? ORDER BY created DESC', u.id
     ),
-    bookings: await tx.all(
+    bookings: compact ? [] : await tx.all(
       "SELECT b.id,b.tableid,b.guests,b.startat,b.endat,b.state,b.deposit,b.phone,b.created " +
       "FROM bookings b JOIN member_bookings m ON m.bookingid=b.id WHERE m.uid=? ORDER BY b.startat DESC", u.id
     ),
-    payments: (
+    payments: compact ? [] : (
       await tx.all(
         "SELECT * FROM payments WHERE purpose='TOPUP' AND target=? ORDER BY created DESC",
         u.id
@@ -54,11 +55,11 @@ export async function account(tx, u) {
     ).map(showPayment),
   };
 }
-export async function workplace(tx, u) {
+export async function workplace(tx, u, compact = false) {
   const stamp = now();
-  const orders = await tx.all('SELECT * FROM orders ORDER BY created DESC');
-  const payments = await tx.all('SELECT * FROM payments ORDER BY created DESC');
-  const bookings = await tx.all('SELECT * FROM bookings ORDER BY startat DESC');
+  const orders = compact ? [] : await tx.all('SELECT * FROM orders ORDER BY created DESC');
+  const payments = compact ? [] : await tx.all('SELECT * FROM payments ORDER BY created DESC');
+  const bookings = compact ? [] : await tx.all('SELECT * FROM bookings ORDER BY startat DESC');
   const visits = new Map((await tx.all("SELECT id,visit FROM tableshop WHERE state='OCCUPIED'")).map(t => [t.id, t.visit]));
   return {
     orders: orders.map(o => ({
@@ -76,24 +77,24 @@ export async function workplace(tx, u) {
       .filter(p => u.role === 'ADMIN' || p.purpose !== 'TOPUP')
       .map(showPayment),
     shift: await tx.one("SELECT * FROM shifts WHERE uid=? AND endat=''", u.id),
-    roster: await tx.all('SELECT * FROM roster WHERE uid=? ORDER BY startat DESC', u.id),
+    roster: compact ? [] : await tx.all('SELECT * FROM roster WHERE uid=? ORDER BY startat DESC', u.id),
   };
 }
-export async function adminData(tx) {
+export async function adminData(tx, compact = false) {
   return {
     gmail: await gmailStatus(tx),
     config: await config(tx),
     products: await tx.all('SELECT * FROM products ORDER BY id'),
     ingredients: await tx.all('SELECT * FROM ingredients ORDER BY name'),
-    stocklog: await tx.all('SELECT * FROM stocklog ORDER BY created DESC LIMIT 250'),
+    stocklog: compact ? [] : await tx.all('SELECT * FROM stocklog ORDER BY created DESC LIMIT 250'),
     users: (await tx.all('SELECT * FROM users ORDER BY created DESC')).map(cleanUser),
     rewards: await tx.all('SELECT * FROM rewards ORDER BY points'),
-    expenses: await tx.all('SELECT * FROM expenses ORDER BY created DESC'),
+    expenses: compact ? [] : await tx.all('SELECT * FROM expenses ORDER BY created DESC'),
     promos: await tx.all('SELECT * FROM promos ORDER BY startat DESC'),
-    shifts: await tx.all('SELECT * FROM shifts ORDER BY startat DESC'),
-    roster: await tx.all('SELECT * FROM roster ORDER BY startat DESC'),
-    audit: await tx.all('SELECT * FROM audit ORDER BY created DESC LIMIT 200'),
-    feedback: await tx.all('SELECT * FROM feedback ORDER BY created DESC LIMIT 100'),
+    shifts: compact ? [] : await tx.all('SELECT * FROM shifts ORDER BY startat DESC'),
+    roster: compact ? [] : await tx.all('SELECT * FROM roster ORDER BY startat DESC'),
+    audit: compact ? [] : await tx.all('SELECT * FROM audit ORDER BY created DESC LIMIT 200'),
+    feedback: compact ? [] : await tx.all('SELECT * FROM feedback ORDER BY created DESC LIMIT 100'),
   };
 }
 export async function report(tx, start, end) {

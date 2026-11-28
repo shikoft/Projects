@@ -10,6 +10,7 @@ import Home from './pages/Home.jsx';
 import { Booking, Checkout, Track, Account } from './pages/Public.jsx';
 import { Gate, Staff } from './pages/Staff.jsx';
 import Admin from './pages/Admin.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import './styles/global.css';
 function Brand({ name }) {
   return (
@@ -356,7 +357,7 @@ function App() {
   );
 }
 createRoot(document.getElementById('root')).render(
-  <BrowserRouter>
+  <ErrorBoundary><BrowserRouter>
     <App />
-  </BrowserRouter>
+  </BrowserRouter></ErrorBoundary>
 );

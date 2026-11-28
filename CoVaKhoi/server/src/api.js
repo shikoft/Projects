@@ -16,6 +16,7 @@ import {
 import { config } from './seed.js';
 import { clientAddress, consumeRateLimit } from './rate-limit.js';
 import { book, publicTables, bookingAction, tableAction, period } from './booking.js';
+import { pagedList, memberPayment } from './pagination.js';
 import { createOrder, orderAction, quotation, track, selectSeat } from './orders.js';
 import { settle, topUp, redeem, webhook } from './payments.js';
 import {
@@ -140,17 +141,19 @@ export function api(db, notify, hasSocket) {
           const [a, z] = period(b.start || stamp, b.end || new Date(Date.now() + 7200000));
           return publicTables(tx, a, z);
         }
+        if (route === 'list') return pagedList(tx, user, b);
+        if (route === 'member-payment') return memberPayment(tx, user, b);
         if (route === 'account') {
           member();
-          return account(tx, user);
+          return account(tx, user, b.compact === '1');
         }
         if (route === 'work') {
           staff();
-          return workplace(tx, user);
+          return workplace(tx, user, b.compact === '1');
         }
         if (route === 'manage') {
           permit(user, 'admin');
-          return adminData(tx);
+          return adminData(tx, b.compact === '1');
         }
         if (route === 'report') {
           permit(user, 'admin');

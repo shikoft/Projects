@@ -1951,3 +1951,15 @@ body, body :not(.hero):not(.hero *) {
 }
 .authglass.reset .reset-resend:disabled { opacity: .65; }
 .authglass.reset .primary { background: #173243; color: white; }
+
+/* Scoped MUI pager: preserve existing glass layout. */
+.ck-pager { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 14px; margin-top:14px; padding:10px 0 3px; min-width:0; }
+.ck-page-count,.ck-page-size { color:var(--muted); font-size:12px; }
+.ck-page-size { display:flex; align-items:center; gap:6px; }
+.ck-page-size select { width:auto; min-width:50px; padding:4px 6px; border-radius:7px; }
+.ck-pager .MuiPagination-root { min-width:0; }
+.ck-pager .MuiPagination-ul { margin:0; padding:0; list-style:none; gap:0; }
+.ck-pager .MuiPaginationItem-root { box-shadow:none; }
+.catalogList { height:auto!important; }
+.catalogList .tablewrap { height:auto!important; }
+@media(max-width:600px) { .ck-pager { justify-content:center; } .ck-page-count { flex-basis:100%; text-align:center; } }

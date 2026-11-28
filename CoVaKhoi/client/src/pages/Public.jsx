@@ -13,7 +13,10 @@ import {
   useRemote,
   Stat,
   DataTable,
+  RemoteDataTable,
 } from '../components/Common.jsx';
+import { PagedList, useRemotePage, PageBar } from '../components/Pagination.jsx';
+import FeedbackForm from '../components/FeedbackForm.jsx';
 const storeReceipt = (id, phone) => {
   try {
     sessionStorage.setItem('ck-track-' + id, phone);
@@ -62,7 +65,7 @@ export function Checkout() {
     [result, R] = useState(null),
     { run, error, busy } = useTask();
   const member = boot.user?.role === 'CUSTOMER',
-    account = useRemote(member ? 'account' : 'bootstrap');
+    account = useRemote(member ? 'account?compact=1' : null);
   const zones = Object.keys(boot.config.zones || {}),
     [zone, Z] = useState(''),
     [voucher, V] = useState(''),
@@ -553,12 +556,14 @@ export function Account() {
   return <Member />;
 }
 function Member() {
-  const { data, error } = useRemote('account'),
+  const { data, error } = useRemote('account?compact=1'),
     { toast } = useStore(),
     task = useTask(),
     [pay, P] = useState(null);
   const contactTask = useTask();
   const [contact, setContact] = useState(null);
+  const topups = useRemotePage('member-topups', {}, 10);
+  const selectedPay = useRemote(pay ? 'member-payment?' + new URLSearchParams({id:pay.id}) : null);
   async function act(path, b) {
     await task.run(async () => {
       const r = await (['topup', 'redeem'].includes(path) ? createOnce : api)(path, b);
@@ -576,7 +581,7 @@ function Member() {
         <Stat title="Số dư ví">{fmt(data.wallet)}</Stat>
         <Stat title="Điểm hiện có">{data.points}</Stat>
         <Stat title="Hạng thành viên">{data.tier}</Stat>
-        <Stat title="Đơn đã đặt">{data.orders.length}</Stat>
+        <Stat title="Đơn đã đặt">{data.orderCount}</Stat>
       </div>
       <Notice text={task.error} />
       <details className="panel">
@@ -633,7 +638,7 @@ function Member() {
             </button>
           </form>
           <h3>Đổi điểm</h3>
-          {data.rewards.map(r => (
+          <PagedList items={data.rewards} label="phần thưởng" render={r => (
             <div className="rowitem" key={r.id}>
               <div>
                 {r.title}
@@ -646,7 +651,7 @@ function Member() {
                 Đổi
               </button>
             </div>
-          ))}
+          )} />
           <h3>Quà sinh nhật</h3>
           {data.birthday ? (
             <button
@@ -668,91 +673,33 @@ function Member() {
             </form>
           )}
           <h3>Voucher của tôi</h3>
-          {data.vouchers
-            .filter(v => v.state === 'AVAILABLE')
-            .map(v => (
-              <p key={v.id}>
-                {v.title} · <code>{v.id}</code>
-              </p>
-            ))}
-          {!data.vouchers.some(v => v.state === 'AVAILABLE') && (
-            <p className="muted">Chưa có voucher.</p>
-          )}
+          <PagedList items={data.vouchers.filter(v => v.state === 'AVAILABLE')} label="voucher" empty="Chưa có voucher." render={v => <p key={v.id}>{v.title} · <code>{v.id}</code></p>} />
         </div>
         <div className="panel">
           <h2>Lịch sử mua hàng</h2>
-          {data.orders.length > 0 ? (
-            <DataTable
-              columns={['Mã đơn', 'Ngày', 'Trạng thái', 'Tổng']}
-              rows={data.orders.map(o => [
-                <a href={'/track-order/' + o.id} onClick={() => storeReceipt(o.id, o.phone)}>
-                  {o.id}
-                </a>,
-                dt(o.created),
-                label(o.state),
-                fmt(o.total),
-              ])}
-            />
-          ) : (
-            <p className="muted">Chưa có đơn hàng nào.</p>
-          )}
+          <RemoteDataTable resource="member-orders" label="đơn hàng" empty="Chưa có đơn hàng nào."
+            columns={['Mã đơn', 'Ngày', 'Trạng thái', 'Tổng']}
+            row={o => [<a href={'/track-order/' + o.id} onClick={() => storeReceipt(o.id, o.phone)}>{o.id}</a>, dt(o.created), label(o.state), fmt(o.total)]} />
           <h3>Lịch sử đặt bàn & cọc bàn</h3>
-          {data.bookings?.length > 0 ? (
-            <DataTable
-              scrollLabel={data.bookings.length > 5 ? 'Lịch sử đặt bàn và cọc bàn' : undefined}
-              columns={['Mã bàn', 'Giờ hẹn', 'Khách', 'Tiền cọc', 'Trạng thái']}
-              rows={data.bookings.map(b => [
-                <a href={'/track-order/' + b.id} onClick={() => storeReceipt(b.id, b.phone)}>
-                  {b.id}
-                </a>,
-                dt(b.startat),
-                b.guests + ' khách',
-                fmt(b.deposit),
-                label(b.state),
-              ])}
-            />
-          ) : (
-            <p className="muted">Chưa có lịch đặt bàn nào.</p>
-          )}
+          <RemoteDataTable resource="member-bookings" label="lịch đặt" empty="Chưa có lịch đặt bàn nào."
+            columns={['Mã bàn', 'Giờ hẹn', 'Khách', 'Tiền cọc', 'Trạng thái']}
+            row={b => [<a href={'/track-order/' + b.id} onClick={() => storeReceipt(b.id,b.phone)}>{b.tableid} · {b.id}</a>,dt(b.startat),b.guests + ' khách',fmt(b.deposit),label(b.state)]} />
           <h3>Giao dịch thành viên</h3>
-          <DataTable
-            scrollLabel={data.ledger.length > 5 ? 'Giao dịch thành viên' : undefined}
-            columns={['Ngày', 'Loại', 'Thay đổi']}
-            rows={data.ledger.map(l => [
-              dt(l.created),
-              label(l.kind),
-              l.kind === 'WALLET' ? fmt(l.delta) : l.delta,
-            ])}
-          />
+          <RemoteDataTable resource="member-ledger" label="giao dịch" columns={['Ngày','Loại','Thay đổi']}
+            row={l => [dt(l.created),label(l.kind),l.kind === 'WALLET' ? fmt(l.delta) : l.delta]} />
           <h3>Phiếu nạp ví</h3>
-          <div
-            className={data.payments.length > 5 ? 'walletReceiptScroll' : undefined}
-            tabIndex={data.payments.length > 5 ? 0 : undefined}
-            role={data.payments.length > 5 ? 'region' : undefined}
-            aria-label={data.payments.length > 5 ? 'Phiếu nạp ví' : undefined}
-          >
-            {data.payments.map(p => (
-              <button className="linkbtn block" key={p.id} onClick={() => P(p)}>
-                {dt(p.created)} · {fmt(p.amount)} · {label(p.state)}
-              </button>
-            ))}
-          </div>
+          <Notice text={topups.error} />
+          {topups.loading && <p role="status" className="muted">Đang tải phiếu…</p>}
+          {topups.rows.map(p => <button className="linkbtn block" key={p.id} onClick={() => P(p)}>{dt(p.created)} · {fmt(p.amount)} · {label(p.state)}</button>)}
+          {!topups.rows.length && !topups.loading && !topups.error && <p className="muted">Chưa có phiếu nạp ví.</p>}
+          <PageBar model={topups} label="phiếu" />
           <h3>Góp ý với quán</h3>
-          <form
-            className="form"
-            onSubmit={e => {
-              e.preventDefault();
-              act('feedback', formData(e));
-            }}
-          >
-            <Field name="message" title="Nội dung góp ý" required maxLength={900} />
-            <button disabled={task.busy}>Gửi góp ý</button>
-          </form>
+          <FeedbackForm onSuccess={() => { toast('Đã gửi góp ý.'); window.dispatchEvent(new Event('ck-refresh')); }} />
         </div>
       </div>
       {pay && (
         <Modal title="Nạp ví thành viên" onClose={() => P(null)}>
-          <Payment p={data.payments.find(x => x.id === pay.id) || pay} />
+          <Payment p={selectedPay.data?.id === pay.id ? selectedPay.data : pay} />
         </Modal>
       )}
     </main>

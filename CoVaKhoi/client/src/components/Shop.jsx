@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { fmt } from '../api.js';
 import { Icon, Modal, Select, Field, useStore } from './Common.jsx';
+import { usePage, PageBar } from './Pagination.jsx';
 export function Card({ p, choose }) {
   return (
     <article className="product">
@@ -108,6 +109,7 @@ export function Menu({ featured = false }) {
           (category === 'Tất cả' || p.category === category) &&
           p.name.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi').trim())
       );
+  const page = usePage(list.length, 12, category + '\n' + search);
   return (
     <section className={'wrap section ' + (featured ? '' : 'standalone')}>
       <div className="sectionline">
@@ -150,10 +152,11 @@ export function Menu({ featured = false }) {
           </span>
         </button>)}
       </div> : <div className="cards">
-        {list.map(p => (
+        {list.slice(page.start, page.end).map(p => (
           <Card key={p.id} p={p} choose={C} />
         ))}
       </div>}
+      {!featured && <PageBar model={page} variant="menu" label="món" />}
       {!list.length && <p>Chưa có món phù hợp.</p>}
       {chosen && <Customize p={chosen} close={() => C(null)} add={add} />}
     </section>

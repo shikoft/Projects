@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useContext, createContext } from 'react';
 import { api, label, fmt } from '../api.js';
+import { PageBar, usePage, useRemotePage } from './Pagination.jsx';
 export const Store = createContext(null);
 export const useStore = () => useContext(Store);
 export function Icon({ name, size = 20 }) {
@@ -109,6 +110,7 @@ export function useRemote(path) {
   const [data, setData] = useState(null),
     [error, setError] = useState('');
   useEffect(() => {
+    if (!path) { setData(null); setError(''); return; }
     let live = true,
       ticket = 0;
     const load = () => {
@@ -134,7 +136,7 @@ export function useRemote(path) {
       window.removeEventListener('ck-refresh', load);
     };
   }, [path]);
-  return { data, error };
+  return { data: path ? data : null, error: path ? error : '' };
 }
 export function useTask() {
   const [error, setError] = useState(''),
@@ -199,8 +201,11 @@ export function Stat({ title, children }) {
     </div>
   );
 }
-export function DataTable({ columns, rows, empty = 'Chưa có dữ liệu.', scrollLabel }) {
+export function DataTable({ columns, rows, empty = 'Chưa có dữ liệu.', scrollLabel, paginate = true, resetKey = '', label = 'dòng' }) {
+  const model = usePage(rows.length, 10, resetKey);
+  const visible = paginate ? rows.slice(model.start, model.end) : rows;
   return rows.length ? (
+    <>
     <div
       className={scrollLabel ? 'tablewrap bookingHistoryScroll' : 'tablewrap'}
       tabIndex={scrollLabel ? 0 : undefined}
@@ -216,8 +221,8 @@ export function DataTable({ columns, rows, empty = 'Chưa có dữ liệu.', scr
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
+          {visible.map((r, i) => (
+            <tr key={(paginate ? model.start : 0) + i}>
               {r.map((v, j) => (
                 <td key={j}>{v}</td>
               ))}
@@ -226,7 +231,17 @@ export function DataTable({ columns, rows, empty = 'Chưa có dữ liệu.', scr
         </tbody>
       </table>
     </div>
+    {paginate && <PageBar model={model} label={label} />}
+    </>
   ) : (
     <p className="muted">{empty}</p>
   );
+}
+export function RemoteDataTable({ resource, options, columns, row, empty, label = 'dòng' }) {
+  const model = useRemotePage(resource, options, 10);
+  return <>
+    <Notice text={model.error} />
+    {model.loading ? <p role="status" className="muted">Đang tải danh sách…</p> : !model.error && <DataTable columns={columns} rows={model.rows.map(row)} empty={empty} paginate={false} />}
+    <PageBar model={model} label={label} />
+  </>;
 }
