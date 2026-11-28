@@ -450,8 +450,9 @@ test('đặt cọc cần tài khoản và sử dụng thời hạn cấu hình',
   const request={start:isoAt(86400000),end:isoAt(90000000),name:'Khách cọc',phone,guests:2};
   assert.equal((await call('book',request)).status,401);
   const cfg=(await good('bootstrap')).config;
-  const r=await good('book',request,member);
-  assert.ok(r.booking.tableid);
+  assert.equal((await call('book',request,member)).status,400);
+  const r=await good('book',{...request,tableid:'B10'},member);
+  assert.equal(r.booking.tableid,'B10');
   assert.ok(Math.abs(Date.parse(r.booking.expiry)-Date.parse(r.booking.created)-cfg.hold*60000)<150);
 });
 

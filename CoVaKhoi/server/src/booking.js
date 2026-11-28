@@ -41,11 +41,14 @@ export async function book(tx, b) {
       +new Date(startat) < Date.now() + 180 * 86400000,
     'Chọn một khung giờ tương lai, tối đa 8 tiếng trong 180 ngày tới.'
   );
+  requireThat(typeof b.tableid === 'string' && b.tableid.trim(), 'Vui lòng chọn bàn muốn đặt.');
+  const tableid = line(b.tableid, 40);
+  requireThat(Number.isSafeInteger(b.guests) && b.guests >= 1, 'Số khách không hợp lệ.');
   const tables = await publicTables(tx, startat, endat);
-  const table = b.tableid ? tables.find(t => t.id === b.tableid)
-    : tables.filter(t => !t.busy && t.capacity >= b.guests)
-      .sort((a, b) => a.capacity - b.capacity)[0];
-  requireThat(table && !table.busy, 'Không còn bàn phù hợp trong khung giờ này.', 409);
+  const table = tables.find(t => t.id === tableid);
+  requireThat(table, 'Không tìm thấy bàn đã chọn. Hãy chọn lại.', 409);
+  requireThat(!table.busy, 'Bàn đã chọn không còn trống trong khung giờ này. Hãy chọn bàn hoặc giờ khác.', 409);
+  requireThat(b.guests <= table.capacity, 'Bàn đã chọn không đủ chỗ cho số khách.');
   const row = {
     id: id('B'),
     tableid: table.id,

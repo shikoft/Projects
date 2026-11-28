@@ -268,6 +268,7 @@ export function Booking() {
     [start, S] = useState(localTime(initial)),
     [end, E] = useState(localTime(new Date(+initial + boot.config.duration * 60000))),
     [guests, G] = useState(2),
+    [chosenTable, chooseTable] = useState(''),
     [method, M] = useState(boot.config.qr ? 'QR' : 'COUNTER'),
     [result, R] = useState(null);
   const valid = start && end && end > start;
@@ -276,21 +277,32 @@ export function Booking() {
     : 'tables';
   const { data, error: loadError } = useRemote(path),
     { run, error, busy } = useTask();
-  const available = guests >= 1 && data?.some(t => !t.busy && t.capacity >= guests);
+  const tables = valid && Array.isArray(data) ? data : [];
+  const validGuests = Number.isSafeInteger(guests) && guests >= 1;
+  const canChoose = t => valid && validGuests && !loadError && !t.busy && t.capacity >= guests;
+  const selected = tables.find(t => t.id === chosenTable);
+  const selectedAvailable = !!selected && canChoose(selected);
+  const available = tables.some(canChoose);
+  const areas = [...new Set(tables.map(t => t.area))];
   async function submit(e) {
     e.preventDefault();
+    if (!selectedAvailable || busy) return;
     if (!boot.user) { login(); return; }
     const fields = formData(e);
     await run(async () => {
-      const r = await createOnce('book', {
-        ...fields,
-        guests,
-        method,
-        start: iso(start),
-        end: iso(end),
-      });
-      R(r);
-      window.dispatchEvent(new Event('ck-refresh'));
+      try {
+        const r = await createOnce('book', {
+          ...fields,
+          tableid: selected.id,
+          guests,
+          method,
+          start: iso(start),
+          end: iso(end),
+        });
+        R(r);
+      } finally {
+        window.dispatchEvent(new Event('ck-refresh'));
+      }
     });
   }
   return (
@@ -310,6 +322,7 @@ export function Booking() {
               value={start}
               onChange={e => {
                 const v = e.target.value;
+                chooseTable('');
                 S(v);
                 if (v) E(localTime(new Date(+new Date(iso(v)) + boot.config.duration * 60000)));
               }}
@@ -319,6 +332,7 @@ export function Booking() {
               type="datetime-local"
               value={end}
               onChange={e => {
+                chooseTable('');
                 E(e.target.value);
               }}
             />
@@ -330,14 +344,46 @@ export function Booking() {
             max={6}
             value={guests}
             onChange={e => {
+              chooseTable('');
               G(+e.target.value);
             }}
           />
-          <Notice text={loadError || (!valid ? 'Giờ kết thúc phải sau giờ bắt đầu.' : data && !available ? 'Không còn bàn phù hợp. Bạn có thể chọn giờ khác.' : '')} />
+          <h2>Chọn bàn</h2>
+          <p className="muted">Chọn vị trí trong nhà hoặc sân vườn theo khung giờ. Bàn không đủ chỗ hoặc đã có lịch sẽ không chọn được.</p>
+          {valid && !data && !loadError && <p role="status" className="muted">Đang kiểm tra lịch trống...</p>}
+          {valid && !!tables.length && areas.map(area => (
+            <section key={area} aria-label={area}>
+              <h3>{area}</h3>
+              <div className="tiles">
+                {tables.filter(t => t.area === area).map(t => {
+                  const allowed = canChoose(t);
+                  const status = t.state === 'MAINTENANCE' ? 'Bảo trì' : t.busy ? 'Không trống trong khung giờ' : t.capacity < guests ? 'Không đủ chỗ' : 'Trống trong khung giờ';
+                  return (
+                    <button type="button" key={t.id}
+                      className={'tile' + (selectedAvailable && chosenTable === t.id ? ' selected' : '')}
+                      disabled={!allowed || busy} aria-pressed={selectedAvailable && chosenTable === t.id}
+                      aria-label={'Chọn bàn ' + t.id + ' — ' + t.name + ' — ' + t.area}
+                      onClick={() => chooseTable(t.id)}>
+                      <strong>{t.name} · {t.id}</strong>
+                      <span>{t.capacity} chỗ ngồi</span>
+                      <span className={'pill ' + (allowed ? 'available' : 'hold')}>{status}</span>
+                      {t.stateNow !== 'AVAILABLE' && <span>Hiện tại: {label(t.stateNow)}</span>}
+                      {selectedAvailable && chosenTable === t.id && <span>Đang chọn</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+          <Notice text={loadError || (!valid ? 'Giờ kết thúc phải sau giờ bắt đầu.' : !validGuests ? 'Số khách phải là số nguyên dương.' : data && !available ? 'Không còn bàn phù hợp. Bạn có thể chọn giờ khác.' : chosenTable && !selectedAvailable ? 'Bàn đã chọn không còn phù hợp. Vui lòng chọn lại.' : '')} />
         </div>
         <form className="form panel" onSubmit={submit}>
           <h2>Thông tin giữ bàn</h2>
-          <p>Quán tự xếp bàn theo giờ hẹn và số khách.</p>
+          <div className="invoice">
+            <span>Bàn đã chọn <strong>{selectedAvailable ? selected.name + ' · ' + selected.id : 'Chưa chọn bàn'}</strong></span>
+            {selectedAvailable && <span>Khu vực <strong>{selected.area} · {selected.capacity} chỗ</strong></span>}
+          </div>
+          <p className="muted">Quán giữ đúng bàn bạn chọn, không tự đổi sang bàn khác.</p>
           <Field title="Tên người đặt" name="name" required defaultValue={boot.user?.name || ''} />
           <Field
             title="Điện thoại"
@@ -356,7 +402,7 @@ export function Booking() {
           </div>
           <p className="muted">Hoàn tất cọc trong {boot.config.hold} phút (không quá giờ kết thúc lịch) để xác nhận lịch.</p>
           <Notice text={error} />
-          <button className="primary" disabled={!valid || !available || busy}>
+          <button className="primary" disabled={!selectedAvailable || busy}>
             {boot.user ? 'Giữ bàn · thanh toán trong ' + boot.config.hold + ' phút' : 'Đăng nhập để đặt cọc'}
           </button>
         </form>

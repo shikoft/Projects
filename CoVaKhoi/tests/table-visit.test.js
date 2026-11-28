@@ -146,3 +146,39 @@ test('12: late QR deposit is a refund liability; duplicate webhook is idempotent
     assert.equal((await table(db,'B04')).state,'AVAILABLE');
   } finally {prev===undefined?delete process.env.SEPAY_API_KEY:process.env.SEPAY_API_KEY=prev;}
 }));
+
+
+test('13: booking requires an explicitly chosen table and preserves that exact table',()=>fixture(async db=>{
+  const b={start:at(3600000),end:at(7200000),guests:2,name:'Test',phone,method:'COUNTER'};
+  await throws(write(db,tx=>book(tx,b)),400);
+  await throws(write(db,tx=>book(tx,{...b,tableid:'UNKNOWN'})),409);
+  await throws(write(db,tx=>book(tx,{...b,tableid:'B01',guests:4})),400);
+  assert.equal((await row(db,'SELECT COUNT(*) AS n FROM bookings')).n,0);
+  assert.equal((await row(db,'SELECT COUNT(*) AS n FROM payments')).n,0);
+  const r=await write(db,tx=>book(tx,{...b,tableid:'B11'}));
+  assert.equal(r.booking.tableid,'B11');
+  assert.equal((await row(db,'SELECT tableid FROM bookings WHERE id=?',r.booking.id)).tableid,'B11');
+}));
+test('14: chosen occupied time slot never silently substitutes another table',()=>fixture(async db=>{
+  const b={tableid:'B07',start:at(3600000),end:at(7200000),guests:2,name:'Test',phone,method:'COUNTER'};
+  const first=await write(db,tx=>book(tx,b));
+  const list=await write(db,tx=>publicTables(tx,b.start,b.end));
+  assert.equal(list.find(t=>t.id==='B07').busy,true);
+  assert.equal(list.find(t=>t.id==='B08').busy,false);
+  await throws(write(db,tx=>book(tx,b)),409);
+  assert.equal((await row(db,'SELECT COUNT(*) AS n FROM bookings')).n,1);
+  assert.equal((await row(db,'SELECT COUNT(*) AS n FROM payments')).n,1);
+  const other=await write(db,tx=>book(tx,{...b,tableid:'B08'}));
+  assert.equal(other.booking.tableid,'B08');
+  const later=await write(db,tx=>book(tx,{...b,start:b.end,end:at(10800000)}));
+  assert.equal(later.booking.tableid,first.booking.tableid);
+}));
+test('15: maintenance tables cannot be reserved even for a future time slot',()=>fixture(async db=>{
+  const t=await table(db,'B12');
+  await write(db,tx=>tableAction(tx,{id:t.id,version:t.version,state:'MAINTENANCE'}));
+  const b={tableid:t.id,start:at(3600000),end:at(7200000),guests:2,name:'Test',phone,method:'COUNTER'};
+  const list=await write(db,tx=>publicTables(tx,b.start,b.end));
+  assert.equal(list.find(x=>x.id===t.id).busy,true);
+  await throws(write(db,tx=>book(tx,b)),409);
+  assert.equal((await row(db,'SELECT COUNT(*) AS n FROM bookings')).n,0);
+}));
