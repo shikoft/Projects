@@ -327,16 +327,17 @@ describe('real PostgreSQL integration', {
     assert.equal(await count('SELECT COUNT(*) AS count FROM orders'), beforeOrders);
     assert.equal(await count('SELECT COUNT(*) AS count FROM payments'), beforePayments);
     assert.equal(await count('SELECT COUNT(*) AS count FROM requests WHERE id=?', 'orders-' + members[1].id + '-' + failedKey), 0);
-    const order = await ok('orders', basket({ kind: 'DINE_IN', method: 'CASH' }));
-    const input = { code: order.id, phone, tableid: 'B09' };
-    assert.equal((await request('seat', input, undefined, { instance: 1 })).status, 409);
-    assert.equal((await rows('SELECT state FROM tableshop WHERE id=?', 'B09'))[0].state, 'AVAILABLE');
-    await ok('pay', { id: order.payment.id, verified: true }, admin);
-    await Promise.all([0, 1].map(instance => ok('seat', input, undefined, { instance })));
-    const table = (await rows('SELECT state,version,visit FROM tableshop WHERE id=?', 'B09'))[0];
-    assert.equal(table.state, 'OCCUPIED');
-    assert.equal(table.version, 1);
-    assert.equal((await rows('SELECT visit FROM orders WHERE id=?', order.id))[0].visit, table.visit);
+    const input = basket({ kind: 'DINE_IN', method: 'CASH', tableid:'B09', visitCode:'wrong' });
+    assert.equal((await request('orders', input, undefined, { instance:1 })).status,409);
+    const before=(await rows('SELECT state,version FROM tableshop WHERE id=?','B09'))[0];
+    assert.equal(before.state,'AVAILABLE');
+    await ok('table',{id:'B09',state:'OCCUPIED',version:before.version},admin);
+    const table=(await rows('SELECT state,version,visit FROM tableshop WHERE id=?','B09'))[0];
+    assert.equal((await request('orders',input,undefined,{instance:1})).status,403);
+    const orders=await Promise.all([0,1].map(instance=>ok('orders',{...input,visitCode:table.visit},undefined,{instance})));
+    assert.notEqual(orders[0].id,orders[1].id);
+    assert.equal(table.version,before.version+1);
+    for(const order of orders) assert.equal((await rows('SELECT visit FROM orders WHERE id=?',order.id))[0].visit,table.visit);
   });
 
   test('rate limits are shared across adapters and survive failed HTTP transactions', async () => {

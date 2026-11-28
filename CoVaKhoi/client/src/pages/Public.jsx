@@ -41,6 +41,7 @@ function Receipt({ result, close }) {
     <Modal title={result.booking ? 'Đã tạo lịch giữ bàn' : 'Đã nhận đơn hàng'} onClose={close}>
       <p>Mã tra cứu của bạn</p>
       <div className="code">{id}</div>
+      {result.tableid && <p>Bàn phục vụ · {result.tableid}</p>}
       {result.booking && (
         <p>
           Giữ {result.booking.tableid} đến <b>{dt(result.booking.expiry)}</b> để thanh toán cọc.
@@ -67,6 +68,9 @@ export function Checkout() {
     [voucher, V] = useState(''),
     [quoted, H] = useState(null),
     [quoteError, J] = useState('');
+  const dining = useRemote(kind === 'DINE_IN' ? 'tables' : 'bootstrap');
+  const activeTables = Array.isArray(dining.data) ? dining.data.filter(t => t.state === 'OCCUPIED') : [];
+  const [tableid, setTableid] = useState('');
   useEffect(() => {
     let live = true;
     H(null);
@@ -96,11 +100,12 @@ export function Checkout() {
   }
   async function submit(e) {
     e.preventDefault();
-    if (!quoted || (method === 'WALLET' && !walletEnough)) return;
+    if (!quoted || (method === 'WALLET' && !walletEnough) || (kind === 'DINE_IN' && !activeTables.some(t => t.id === tableid))) return;
     const fields = formData(e);
     await run(async () => {
       const r = await createOnce('orders', {
         ...fields,
+        ...(kind === 'DINE_IN' ? { tableid } : {}),
         zone,
         voucher,
         method,
@@ -167,6 +172,13 @@ export function Checkout() {
               required
               defaultValue={boot.user?.phone || ''}
             />
+            {kind === 'DINE_IN' && <>
+              <Select title="Bàn phục vụ" required value={tableid} onChange={e => setTableid(e.target.value)}
+                options={[["", "Chọn bàn đã được nhân viên mở"], ...activeTables.map(t => [t.id, t.name + ' · ' + t.area])]} />
+              <Field title="Mã phục vụ tại bàn" name="visitCode" required={!member} autoComplete="off" maxLength={40} />
+              <small className="muted">Xin mã phục vụ từ nhân viên. Thành viên đã check-in lịch đặt của mình có thể để trống mã. Gọi thêm món dùng cùng bàn và mã đến khi trả bàn.</small>
+              <Notice text={dining.error || (!activeTables.length ? 'Chưa có bàn đang phục vụ. Nhờ nhân viên mở bàn hoặc check-in.' : '')} />
+            </>}
             {kind === 'DELIVERY' && <Field title="Địa chỉ giao hàng" name="address" minLength={5} required />}
             {kind === 'DELIVERY' && zones.length > 0 && (
               <Select
@@ -226,7 +238,7 @@ export function Checkout() {
               </span>
             </div>
             <Notice text={error || quoteError} />
-            <button className="primary" disabled={busy || !quoted || (method === 'WALLET' && !walletEnough)}>
+            <button className="primary" disabled={busy || !quoted || (method === 'WALLET' && !walletEnough) || (kind === 'DINE_IN' && !activeTables.some(t => t.id === tableid))}>
               {kind === 'DELIVERY' ? 'Đặt giao hàng' : 'Đặt món tại quán'}
             </button>
           </form>
@@ -258,7 +270,6 @@ export function Booking() {
     [guests, G] = useState(2),
     [method, M] = useState(boot.config.qr ? 'QR' : 'COUNTER'),
     [result, R] = useState(null);
-  const holdMinutes = boot.config.hold || 5;
   const valid = start && end && end > start;
   const path = valid
     ? 'tables?' + new URLSearchParams({ start: iso(start), end: iso(end) })
@@ -343,10 +354,10 @@ export function Booking() {
               Tiền cọc <strong>{fmt(boot.config.deposit)}</strong>
             </span>
           </div>
-          <p className="muted">Hoàn tất cọc trong {holdMinutes} phút để xác nhận lịch.</p>
+          <p className="muted">Hoàn tất cọc trong {boot.config.hold} phút (không quá giờ kết thúc lịch) để xác nhận lịch.</p>
           <Notice text={error} />
           <button className="primary" disabled={!valid || !available || busy}>
-            {boot.user ? 'Giữ bàn · thanh toán trong ' + holdMinutes + ' phút' : 'Đăng nhập để đặt cọc'}
+            {boot.user ? 'Giữ bàn · thanh toán trong ' + boot.config.hold + ' phút' : 'Đăng nhập để đặt cọc'}
           </button>
         </form>
       </div>
@@ -359,43 +370,6 @@ export function Booking() {
     </main>
   );
 }
-function SeatPicker({ code, phone, onSelected }) {
-  const { data, error } = useRemote('tables');
-  const task = useTask();
-  const [tableId, setTableId] = useState('');
-  const available = (data || []).filter(t => t.state === 'AVAILABLE' && !t.busy);
-  const selectedTable = available.some(t => t.id === tableId) ? tableId : '';
-  return (
-    <form className="form" onSubmit={e => {
-      e.preventDefault();
-      if (!selectedTable) return;
-      task.run(async () => {
-        try {
-          const result = await api('seat', { code, phone, tableid: selectedTable });
-          onSelected(result.tableid);
-        } finally {
-          window.dispatchEvent(new Event('ck-refresh'));
-        }
-      });
-    }}>
-      <h3>Chọn bàn tại quán</h3>
-      <p className="muted">Khi đã đến quán, chọn bàn còn trống để nhận chỗ cho đơn đã thanh toán.</p>
-      <Select
-        title="Bàn còn trống"
-        required
-        value={selectedTable}
-        onChange={e => setTableId(e.target.value)}
-        options={[
-          ['', 'Chọn bàn'],
-          ...available.map(t => [t.id, t.name + ' · ' + t.area + ' · ' + t.capacity + ' ghế']),
-        ]}
-      />
-      {data && !available.length && <p className="muted">Hiện chưa có bàn trống phù hợp. Vui lòng liên hệ nhân viên.</p>}
-      <Notice text={task.error || error} />
-      <button className="primary" disabled={!selectedTable || task.busy}>Xác nhận nhận bàn</button>
-    </form>
-  );
-}
 export function Track() {
   const codeFrom = location.pathname.split('/')[2] || '';
   const [code, C] = useState(codeFrom),
@@ -403,6 +377,17 @@ export function Track() {
     [result, R] = useState(null),
     [query, Q] = useState(null),
     { run, busy, error } = useTask();
+  const tableList = useRemote(result?.type === 'order' && result.kind === 'DINE_IN' && !result.tableid ? 'tables' : 'bootstrap');
+  const tables = Array.isArray(tableList.data) ? tableList.data.filter(t => t.state === 'OCCUPIED') : [];
+  async function attach(e) {
+    e.preventDefault();
+    const values = formData(e);
+    await run(async () => {
+      await api('seat', { ...query, ...values });
+      R(await api('track', query));
+      window.dispatchEvent(new Event('ck-refresh'));
+    });
+  }
   async function search(c, p) {
     await run(async () => {
       const v = await api('track', { code: c, phone: p });
@@ -473,6 +458,14 @@ export function Track() {
             </div>
             <p className="code">{result.id}</p>
             {result.tableid && <p>Bàn · {result.tableid}</p>}
+            {result.type === 'order' && result.kind === 'DINE_IN' && !result.tableid && !['COMPLETED','CANCELLED'].includes(result.state) && query && (
+              <form className="form" onSubmit={attach}>
+                <p className="muted">Đơn cũ chưa có bàn. Nhờ nhân viên mở bàn và cung cấp mã phục vụ.</p>
+                <Select title="Bàn phục vụ" name="tableid" required options={[["", "Chọn bàn"], ...tables.map(t => [t.id,t.name])]} />
+                <Field title="Mã phục vụ tại bàn" name="visitCode" autoComplete="off" maxLength={40} />
+                <button className="primary" disabled={busy || !tables.length}>Gắn bàn vào đơn</button>
+              </form>
+            )}
             {result.lines?.map((l, i) => (
               <p key={i}>
                 {l.qty} × {l.name} · {l.size}
@@ -485,13 +478,6 @@ export function Track() {
             )}
             {result.type === 'booking' && result.state === 'HOLD' && <DepositCountdown expiry={result.expiry} />}
             <Payment p={result.payment} />
-            {result.type === 'order' && result.kind === 'DINE_IN' && !result.tableid &&
-              !['COMPLETED', 'CANCELLED'].includes(result.state) && (
-                result.payment?.state === 'PAID' && query
-                  ? <SeatPicker code={result.id} phone={query.phone}
-                      onSelected={tableid => R(current => current?.id === result.id ? { ...current, tableid } : current)} />
-                  : <p className="muted">Bạn có thể chọn bàn sau khi đơn được xác nhận đã thanh toán.</p>
-              )}
           </div>
         )}
       </div>

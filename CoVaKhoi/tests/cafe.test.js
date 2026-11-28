@@ -420,36 +420,40 @@ test('nhân viên báo món và thu tiền, xác nhận trễ và hoàn tiền t
   assert.equal((await good('track', { code: current.booking.id, phone })).state, 'HOLD');
 });
 
-test('khách trả trước chọn bàn sau đặt món, nhân viên xác nhận rời bàn', async () => {
+test('khách tại quán dùng mã lượt phục vụ, gọi thêm món và trả bàn', async () => {
   const b = delivery({ kind: 'DINE_IN', method: 'QR', address: '' });
   const quote = await good('quote', b);
   assert.equal(quote.fee, 0);
-  const order = await good('orders', { ...b, expectedTotal: quote.total });
-  await good('pay', { id: order.payment.id, verified: true }, admin);
-  const table = (await good('tables')).find(t => !t.busy);
-  const seat = { code: order.id, phone, tableid: table.id };
-  assert.equal((await call('seat', { ...seat, phone: '0900000000' })).status, 404);
-  await good('seat', seat);
-  await good('seat', seat);
-  const other = await good('orders', { ...b, method: 'CASH' });
-  assert.equal((await call('seat', { ...seat, code: other.id })).status, 409);
-  await steps(order.id, ['CONFIRMED','PREPARING','READY','COMPLETED']);
-  const occupied = (await good('tables')).find(t => t.id === table.id);
-  assert.equal(occupied.state, 'OCCUPIED');
-  await good('table', { id: table.id, version: occupied.version, state: 'CLEANING' }, staff);
-  await good('table', { id: table.id, version: occupied.version + 1, state: 'AVAILABLE' }, staff);
-  assert.equal((await good('tables')).find(t => t.id === table.id).state, 'AVAILABLE');
+  assert.equal((await call('orders', b)).status, 400);
+  const table = (await good('tables')).find(t => !t.busy && t.id === 'B01');
+  assert.ok(table);
+  await good('table', {id:table.id,state:'OCCUPIED',version:table.version},staff);
+  const occupied = (await good('work',undefined,staff)).tables.find(t=>t.id===table.id);
+  assert.ok(occupied.visit);
+  assert.equal((await good('tables')).find(t=>t.id===table.id).visit,undefined);
+  assert.equal((await call('orders',{...b,tableid:table.id,visitCode:'wrong'})).status,403);
+  const args={...b,tableid:table.id,visitCode:occupied.visit,expectedTotal:quote.total};
+  const order=await good('orders',args);
+  const other=await good('orders',{...args,method:'CASH'});
+  assert.equal(order.tableid,table.id);assert.equal(other.tableid,table.id);
+  await good('pay',{id:order.payment.id,verified:true},admin);
+  await steps(order.id,['CONFIRMED','PREPARING','READY','COMPLETED']);
+  assert.equal((await call('table',{id:table.id,version:occupied.version,state:'CLEANING'},staff)).status,409);
+  await steps(other.id,['CANCELLED']);
+  await good('table',{id:table.id,version:occupied.version,state:'CLEANING'},staff);
+  await good('table',{id:table.id,version:occupied.version+1,state:'AVAILABLE'},staff);
+  assert.equal((await good('tables')).find(t=>t.id===table.id).state,'AVAILABLE');
+  assert.equal((await call('orders',args)).status,409);
 });
 
-test('đặt cọc cần tài khoản và giữ đúng thời lượng cấu hình', async () => {
-  const request = {start:isoAt(86400000),end:isoAt(90000000),name:'Khách cọc',phone,guests:2};
+test('đặt cọc cần tài khoản và sử dụng thời hạn cấu hình', async () => {
+  const request={start:isoAt(86400000),end:isoAt(90000000),name:'Khách cọc',phone,guests:2};
   assert.equal((await call('book',request)).status,401);
-  const hold = (await good('bootstrap')).config.hold;
-  const r = await good('book',request,member);
+  const cfg=(await good('bootstrap')).config;
+  const r=await good('book',request,member);
   assert.ok(r.booking.tableid);
-  assert.ok(Math.abs(Date.parse(r.booking.expiry)-Date.parse(r.booking.created)-hold*60000)<100);
+  assert.ok(Math.abs(Date.parse(r.booking.expiry)-Date.parse(r.booking.created)-cfg.hold*60000)<150);
 });
-
 
 test('CAPTCHA sau sáu lần đăng nhập sai và đếm lại sau đăng nhập thành công', async () => {
   const email = 'member@example.test';

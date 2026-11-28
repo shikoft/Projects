@@ -36,6 +36,7 @@ export async function book(tx, b) {
     [startat, endat] = period(b.start, b.end);
   requireThat(
     +new Date(startat) >= Date.now() - 30000 &&
+      +new Date(endat) > Date.now() &&
       +new Date(endat) - new Date(startat) <= 8 * 3600000 &&
       +new Date(startat) < Date.now() + 180 * 86400000,
     'Chọn một khung giờ tương lai, tối đa 8 tiếng trong 180 ngày tới.'
@@ -53,7 +54,7 @@ export async function book(tx, b) {
     guests: integer(b.guests, 1, table.capacity),
     startat,
     endat,
-    expiry: new Date(Date.now() + integer(cfg.hold, 1, 60) * 60000).toISOString(),
+    expiry: new Date(Math.min(Date.now() + cfg.hold * 60000, Date.parse(endat))).toISOString(),
     state: 'HOLD',
     deposit: cfg.deposit,
     created: now(),
@@ -113,9 +114,10 @@ export async function tableAction(tx, b) {
   requireThat(allowed[t.state].includes(b.state), 'Bước chuyển bàn không hợp lệ.', 409);
   if (b.state === 'OCCUPIED') await ensureSeatable(tx, t);
   if (t.state === 'OCCUPIED') {
+    requireThat(t.visit, 'Bàn thiếu lượt phục vụ. Liên hệ quản trị.', 409);
     const open = await tx.one(
-      "SELECT id FROM orders WHERE visit=? AND state NOT IN ('COMPLETED','CANCELLED')",
-      t.visit
+      "SELECT id FROM orders WHERE (visit=? OR (tableid=? AND visit='')) AND state NOT IN ('COMPLETED','CANCELLED')",
+      t.visit, t.id
     );
     requireThat(!open, 'Còn đơn đang phục vụ tại bàn.', 409);
     const dep = await tx.one(
@@ -134,6 +136,10 @@ export async function tableAction(tx, b) {
 }
 export async function ensureSeatable(tx, t) {
   requireThat(t && ['AVAILABLE', 'OCCUPIED'].includes(t.state), 'Bàn chưa sẵn sàng.', 409);
+  if (t.state === 'OCCUPIED') {
+    requireThat(t.visit, 'Bàn thiếu lượt phục vụ.', 409);
+    return;
+  }
   const active = await tx.one(
     "SELECT id FROM bookings WHERE tableid=? AND startat<=? AND endat>? AND (state='CONFIRMED' OR (state='HOLD' AND expiry>?))",
     t.id,

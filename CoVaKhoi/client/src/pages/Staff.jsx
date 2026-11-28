@@ -117,9 +117,15 @@ export function Staff({ embedded = false }) {
                 <Pill value={o.state} />
               </div>
               <p>{o.lines.map(l => l.qty + ' × ' + l.name + ' (' + l.size + ')').join(', ')}</p>
+              {o.kind === 'DINE_IN' && !data.tables.some(t => t.id === o.tableid && t.state === 'OCCUPIED' && t.visit && t.visit === o.visit) && !['COMPLETED','CANCELLED'].includes(o.state) && can('orders') && (
+                <form className="form" onSubmit={e => { e.preventDefault(); action('seat', { code:o.id, tableid:formData(e).tableid }); }}>
+                  <Select title="Gắn bàn cho đơn cũ" name="tableid" required options={[["", "Chọn bàn đang phục vụ"], ...data.tables.filter(t => t.state === 'OCCUPIED' && t.visit).map(t => [t.id,t.name])]} />
+                  <button type="submit" disabled={task.busy}>Gắn bàn</button>
+                </form>
+              )}
               <div className="actionrow">
                 <button onClick={() => D(o.id)}>Chi tiết / xuất hóa đơn</button>
-                {next(o) &&
+                {next(o) && (o.kind !== 'DINE_IN' || data.tables.some(t => t.id === o.tableid && t.state === 'OCCUPIED' && t.visit && t.visit === o.visit)) &&
                   (['PREPARING', 'READY'].includes(next(o)) ? can('kitchen') : can('orders')) && (
                     <button
                       className="primary"
@@ -168,6 +174,47 @@ export function Staff({ embedded = false }) {
       {tab === 'pos' && <POS tables={data.tables} />}
       {tab === 'tables' && (
         <>
+                  <section className="panel"><h2>Quản lý trạng thái bàn</h2>
+          <div className="tiles">
+            {data.tables.map(t => (
+              <div className="tile" key={t.id}>
+                <b>{t.name}</b>
+                <Pill value={t.stateNow} />
+                {t.state === 'OCCUPIED' && t.visit && <details><summary>Mã phục vụ (cung cấp cho khách tại bàn)</summary><small className="code" style={{overflowWrap:'anywhere'}}>{t.visit}</small></details>}
+                <small>
+                  {t.area} · {t.capacity} ghế
+                </small>
+                {t.next && (
+                  <small className={t.state === 'OCCUPIED' ? 'alerttext' : ''}>
+                    Lịch giữ bàn {dt(t.next)}
+                  </small>
+                )}
+                <div className="actionrow">
+                  {(t.stateNow === 'RESERVED'
+                    ? []
+                    : {
+                        AVAILABLE: ['OCCUPIED', 'MAINTENANCE'],
+                        OCCUPIED: ['CLEANING'],
+                        CLEANING: ['AVAILABLE'],
+                        MAINTENANCE: ['AVAILABLE'],
+                      }[t.state] || []
+                  ).map(s => (
+                    <button
+                      key={s}
+                      disabled={task.busy}
+                      onClick={() => s === 'CLEANING'
+                        ? C({ path: 'table', id: t.id, version: t.version, state: s,
+                            title: 'Xác nhận khách đã rời ' + t.name + ' để chuyển bàn sang dọn dẹp?' })
+                        : action('table', { id: t.id, version: t.version, state: s })}
+                    >
+                      {s === 'CLEANING' ? 'Xác nhận khách đã về' : s === 'AVAILABLE' ? 'Xác nhận bàn trống' : label(s)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+          </section>
           <div className="panel">
             <div className="sectionline">
               <h2>Lịch đặt bàn</h2>
@@ -183,7 +230,8 @@ export function Staff({ embedded = false }) {
                   <small>
                     {b.phone} · {b.guests} khách
                   </small>
-                </>,
+
+        </>,
                 dt(b.startat) + ' – ' + dt(b.endat),
                 fmt(b.deposit),
                 <Pill value={b.state} />,
@@ -239,45 +287,6 @@ export function Staff({ embedded = false }) {
                 </div>,
               ])}
             />
-          </div>
-          <div className="panel">
-            <h2>Quản lý trạng thái bàn</h2>
-            <div className="tiles">
-              {data.tables.map(t => (
-                <div className="tile" key={t.id}>
-                  <b>{t.name}</b>
-                  <Pill value={t.stateNow} />
-                  <small>{t.area} · {t.capacity} ghế</small>
-                  {t.next && (
-                    <small className={t.state === 'OCCUPIED' ? 'alerttext' : ''}>
-                      Lịch giữ bàn {dt(t.next)}
-                    </small>
-                  )}
-                  <div className="actionrow">
-                    {(t.stateNow === 'RESERVED'
-                      ? []
-                      : {
-                          AVAILABLE: ['OCCUPIED', 'MAINTENANCE'],
-                          OCCUPIED: ['CLEANING'],
-                          CLEANING: ['AVAILABLE'],
-                          MAINTENANCE: ['AVAILABLE'],
-                        }[t.state] || []
-                    ).map(s => (
-                      <button
-                        key={s}
-                        disabled={task.busy}
-                        onClick={() => s === 'CLEANING'
-                          ? C({ path: 'table', id: t.id, version: t.version, state: s,
-                              title: 'Xác nhận khách đã rời ' + t.name + ' để chuyển bàn sang dọn dẹp?' })
-                          : action('table', { id: t.id, version: t.version, state: s })}
-                      >
-                        {s === 'CLEANING' ? 'Xác nhận khách đã về' : s === 'AVAILABLE' ? 'Xác nhận bàn trống' : label(s)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
           </div>
         </>
       )}
@@ -430,13 +439,11 @@ function POS({ tables }) {
     [product, P] = useState(null),
     [search, S] = useState(''),
     [kind, K] = useState('TAKEAWAY'),
-    [tableId, T] = useState(''),
     [method, M] = useState('CASH'),
+    [tableid, setTableid] = useState(''),
     [receipt, R] = useState(null),
     task = useTask();
-  const seatable = tables.filter(t =>
-    t.stateNow === 'OCCUPIED' || (t.stateNow === 'AVAILABLE' && !t.busy));
-  const selectedTable = seatable.some(t => t.id === tableId) ? tableId : '';
+  const seatOptions = tables.filter(t => (t.state === 'AVAILABLE' && !t.busy && t.stateNow !== 'RESERVED') || (t.state === 'OCCUPIED' && t.visit));
   async function submit(e) {
     e.preventDefault();
     const b = formData(e);
@@ -444,14 +451,13 @@ function POS({ tables }) {
       const r = await createOnce('pos', {
         ...b,
         kind,
-        tableid: kind === 'DINE_IN' ? selectedTable : '',
+        ...(kind === 'DINE_IN' ? {tableid} : {}),
         method,
         items,
         memberAuthorized: !!b.memberPassword,
       });
       R(r);
       L([]);
-      T('');
       window.dispatchEvent(new Event('ck-refresh'));
     });
   }
@@ -483,20 +489,8 @@ function POS({ tables }) {
           onChange={e => K(e.target.value)}
           options={['TAKEAWAY', 'DINE_IN']}
         />
-        {kind === 'DINE_IN' && (
-          <Select
-            title="Bàn phục vụ"
-            name="tableid"
-            required
-            value={selectedTable}
-            onChange={e => T(e.target.value)}
-            options={[
-              ['', 'Chọn bàn'],
-              ...seatable.map(t => [t.id, t.name + ' · ' + t.area + ' · ' + label(t.stateNow)]),
-            ]}
-          />
-        )}
-        {kind === 'DINE_IN' && !seatable.length && <p className="muted">Chưa có bàn sẵn sàng phục vụ.</p>}
+        {kind === 'DINE_IN' && <Select title="Bàn phục vụ" required value={tableid} onChange={e => setTableid(e.target.value)}
+          options={[["", "Chọn bàn"], ...seatOptions.map(t => [t.id, t.name + ' · ' + label(t.state)])]} />}
         <Select
           title="Thanh toán"
           value={method}
@@ -532,7 +526,7 @@ function POS({ tables }) {
           Tạm tính <b>{fmt(items.reduce((s, l) => s + l.qty * l.price, 0))}</b>
         </p>
         <Notice text={task.error} />
-        <button disabled={!items.length || task.busy || (kind === 'DINE_IN' && !selectedTable)} className="primary">
+        <button disabled={!items.length || task.busy || (kind === 'DINE_IN' && !seatOptions.some(t => t.id === tableid))} className="primary">
           Lập đơn tại quầy
         </button>
       </form>
@@ -540,6 +534,7 @@ function POS({ tables }) {
       {receipt && (
         <Modal title="Đã lập phiếu" onClose={() => R(null)}>
           <p className="code">{receipt.id}</p>
+          {receipt.tableid && <p>Bàn · {receipt.tableid}</p>}
           <Payment p={receipt.payment} />
           <p>Tiếp tục xử lý tại mục Đơn hàng.</p>
         </Modal>

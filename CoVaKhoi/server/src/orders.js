@@ -1,6 +1,6 @@
 import { id, now, integer, line, phoneNumber, choice, requireThat } from './common.js';
 import { newPayment, showPayment, balance, postLedger, settle, refund } from './payments.js';
-import { ensureSeatable, publicTables } from './booking.js';
+import { ensureSeatable } from './booking.js';
 import { config } from './seed.js';
 
 async function priceLine(tx, input) {
@@ -82,6 +82,35 @@ export async function quotation(tx, customer, b, kind = 'DELIVERY') {
   const fee = kind === 'DELIVERY' ? (zones.length ? cfg.zones[b.zone] : cfg.fee) : 0;
   return { lines, subtotal, discount, fee, total: subtotal - discount + fee };
 }
+// A walk-in table is opened by staff. A checked-in booking uses its booking id as visit.
+// Do not disclose visit codes through the public tables endpoint.
+async function activeTable(tx, b, user, staff = false) {
+  requireThat(typeof b.tableid === 'string' && b.tableid.trim(), 'Chọn bàn phục vụ.');
+  const tableid = line(b.tableid, 40);
+  const t = await tx.one('SELECT * FROM tableshop WHERE id=?', tableid);
+  requireThat(t && t.state === 'OCCUPIED' && t.visit, 'Bàn chưa được nhân viên mở hoặc đã kết thúc. Vui lòng chọn lại.', 409);
+  if (!staff) {
+    const owned = user?.role === 'CUSTOMER' && await tx.one(
+      "SELECT b.id FROM bookings b JOIN member_bookings m ON m.bookingid=b.id WHERE b.id=? AND b.tableid=? AND b.state='CHECKED_IN' AND m.uid=?",
+      t.visit, t.id, user.id
+    );
+    requireThat(owned || (typeof b.visitCode === 'string' && b.visitCode.trim().toUpperCase() === t.visit),
+      'Mã phục vụ không đúng hoặc đã hết hiệu lực. Xin mã mới từ nhân viên.', 403);
+  }
+  return t;
+}
+async function posTable(tx, tableid) {
+  requireThat(typeof tableid === 'string' && tableid.trim(), 'Chọn bàn cho đơn dùng tại quán.');
+  const t = await tx.one('SELECT * FROM tableshop WHERE id=?', line(tableid, 40));
+  await ensureSeatable(tx, t);
+  if (t.state === 'OCCUPIED') {
+    requireThat(t.visit, 'Bàn có khách nhưng thiếu lượt phục vụ. Liên hệ quản trị.', 409);
+    return t;
+  }
+  const visit = id('V');
+  await tx.run("UPDATE tableshop SET state='OCCUPIED',visit=?,version=version+1 WHERE id=?", visit, t.id);
+  return { ...t, visit };
+}
 export async function createOrder(tx, user, b, pos = false) {
   const kind = choice(b.kind, pos ? ['DINE_IN', 'TAKEAWAY'] : ['DELIVERY', 'DINE_IN']);
   const customer = pos
@@ -107,18 +136,10 @@ export async function createOrder(tx, user, b, pos = false) {
   const method = choice(b.method, kind !== 'DELIVERY' ? ['CASH', 'QR', 'WALLET'] : ['COD', 'QR', 'WALLET']);
   let tableid = '',
     visit = '';
-  if (pos && kind === 'DINE_IN') {
-    requireThat(typeof b.tableid === 'string' && b.tableid.trim(), 'Chọn bàn cho đơn dùng tại quán.');
-    const t = await tx.one('SELECT * FROM tableshop WHERE id=?', line(b.tableid, 40));
-    await ensureSeatable(tx, t);
+  if (kind === 'DINE_IN') {
+    const t = pos ? await posTable(tx, b.tableid) : await activeTable(tx, b, user);
     tableid = t.id;
-    visit = t.visit || id('V');
-    if (!t.visit)
-      await tx.run(
-        "UPDATE tableshop SET state='OCCUPIED',visit=?,version=version+1 WHERE id=?",
-        visit,
-        t.id
-      );
+    visit = t.visit;
   }
   const row = {
     id: id('DH'),
@@ -161,26 +182,26 @@ export async function createOrder(tx, user, b, pos = false) {
     await settle(tx, p);
   } else if (total === 0) await settle(tx, p);
   p = showPayment(await tx.one('SELECT * FROM payments WHERE id=?', p.id));
-  return { id: row.id, kind, payment: p, total, phone: row.phone };
+  return { id: row.id, kind, tableid: row.tableid, payment: p, total, phone: row.phone };
 }
-export async function selectSeat(tx, b) {
-  const order = await tx.one('SELECT * FROM orders WHERE id=? AND phone=?',
-    line(b.code, 40).toUpperCase(), phoneNumber(b.phone));
+// Recover unassigned legacy orders; a valid current visit cannot be moved.
+export async function selectSeat(tx, b, user) {
+  const staff = ['ADMIN','STAFF'].includes(user?.role);
+  const code = line(b.code || '', 40).toUpperCase();
+  const order = staff
+    ? await tx.one('SELECT * FROM orders WHERE id=?', code)
+    : await tx.one('SELECT * FROM orders WHERE id=? AND phone=?', code, phoneNumber(b.phone));
   requireThat(order && order.kind === 'DINE_IN', 'Đơn hoặc số điện thoại chưa đúng.', 404);
-  requireThat(!['COMPLETED', 'CANCELLED'].includes(order.state), 'Đơn đã kết thúc.', 409);
-  const payment = await tx.one("SELECT state FROM payments WHERE purpose='ORDER' AND target=?", order.id);
-  requireThat(payment?.state === 'PAID', 'Thanh toán đơn trước khi tự chọn bàn.', 409);
-  const tableid = line(b.tableid, 40);
-  if (order.tableid === tableid) return { tableid };
-  requireThat(!order.tableid, 'Đơn đã có bàn.', 409);
-  const end = new Date(Date.now() + 7200000).toISOString();
-  const table = (await publicTables(tx, now(), end)).find(t => t.id === tableid);
-  requireThat(table && !table.busy && table.state === 'AVAILABLE',
-    'Bàn vừa có khách hoặc đang được giữ. Bạn chọn bàn khác nhé.', 409);
-  const visit = id('V');
-  await tx.run("UPDATE tableshop SET state='OCCUPIED',visit=?,version=version+1 WHERE id=?", visit, tableid);
-  await tx.run('UPDATE orders SET visit=?,tableid=? WHERE id=?', visit, tableid, order.id);
-  return { tableid };
+  requireThat(!['COMPLETED','CANCELLED'].includes(order.state), 'Đơn đã kết thúc.', 409);
+  const t = await activeTable(tx, b, user, staff);
+  if (order.tableid === t.id && order.visit === t.visit) return { tableid: t.id };
+  if (order.tableid || order.visit) {
+    // Only staff may repair a legacy link that no longer represents an active visit.
+    const current = order.visit && await tx.one("SELECT id FROM tableshop WHERE visit=? AND state='OCCUPIED'", order.visit);
+    requireThat(staff && !current, 'Đơn đã có lượt phục vụ đang hoạt động.', 409);
+  }
+  await tx.run('UPDATE orders SET visit=?,tableid=? WHERE id=?', t.visit, t.id, order.id);
+  return { tableid: t.id };
 }
 export async function consume(tx, order, user) {
   let cost = 0;
@@ -228,6 +249,11 @@ export async function orderAction(tx, user, b) {
     if (o.voucher) await tx.run("UPDATE vouchers SET state='AVAILABLE' WHERE id=?", o.voucher);
   } else {
     requireThat(b.state === nextState(o), 'Trạng thái đơn đã đổi. Hãy tải lại.', 409);
+    if (o.kind === 'DINE_IN') {
+      const t = await tx.one('SELECT * FROM tableshop WHERE id=?', o.tableid);
+      requireThat(t && t.state === 'OCCUPIED' && t.visit && t.visit === o.visit,
+        'Đơn tại quán chưa gắn lượt phục vụ hợp lệ. Gắn bàn trước khi xử lý.', 409);
+    }
     if (b.state === 'PREPARING') await consume(tx, o, user);
     if (b.state === 'COMPLETED')
       requireThat(p.state === 'PAID', 'Xác nhận đã thu tiền trước khi hoàn tất.', 409);

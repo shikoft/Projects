@@ -163,37 +163,32 @@ test('staff can manage all tables without any bookings and POS requires a table'
   } finally { await context.close(); }
 });
 
-test('guest checkout and tracking expose seat selection only after payment is confirmed', browserOptions, async () => {
+test('guest checkout records table and current visit before payment', browserOptions, async () => {
   const { context, page, errors } = await pageFor();
   try {
-    await page.goto(origin + '/menu');
+    const table=(await request('work',undefined,adminSession)).body.tables.find(t=>t.state==='AVAILABLE'&&!t.busy);
+    await request('table',{id:table.id,state:'OCCUPIED',version:table.version},adminSession);
+    const active=(await request('work',undefined,adminSession)).body.tables.find(t=>t.id===table.id);
+    await page.goto(origin+'/menu');
     await page.locator('.cards .product .add').first().click();
-    await page.getByRole('dialog').getByRole('button', { name: /Thêm món/ }).click();
-    await page.goto(origin + '/checkout');
-    await page.getByRole('button', { name: 'Tại quán', exact: true }).click();
-    await page.getByLabel('Họ tên', { exact: true }).fill('Khách tại quán kiểm thử');
-    await page.getByLabel('Điện thoại', { exact: true }).fill('0907654321');
-    const created = page.waitForResponse(r => r.url().endsWith('/api/orders') && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Đặt món tại quán', exact: true }).click();
-    const response = await created;
-    assert.equal(response.status(), 200);
-    const order = await response.json();
-    await page.getByRole('dialog').getByRole('link', { name: /Theo dõi đơn hàng/ }).click();
-    await page.getByText('Bạn có thể chọn bàn sau khi đơn được xác nhận đã thanh toán.').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Xác nhận nhận bàn' }).count(), 0);
-    await request('pay', { id: order.payment.id, verified: true }, adminSession);
-    await page.reload();
-    await page.getByRole('heading', { name: 'Chọn bàn tại quán' }).waitFor();
-    const table = (await request('tables')).body.find(t => t.state === 'AVAILABLE' && !t.busy);
-    await page.getByLabel('Bàn còn trống').selectOption(table.id);
-    const seated = page.waitForResponse(r => r.url().endsWith('/api/seat') && r.request().method() === 'POST');
-    await page.getByRole('button', { name: 'Xác nhận nhận bàn' }).click();
-    assert.equal((await seated).status(), 200);
-    await page.getByText('Bàn · ' + table.id, { exact: true }).waitFor();
-    assert.equal((await request('track', { code: order.id, phone: '0907654321' })).body.tableid, table.id);
-    await screenshot(page, 'paid-order-with-table');
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
+    await page.getByRole('dialog').getByRole('button',{name:/Thêm món/}).click();
+    await page.goto(origin+'/checkout');
+    await page.getByRole('button',{name:'Tại quán',exact:true}).click();
+    await page.getByLabel('Họ tên',{exact:true}).fill('Khách kiểm thử');
+    await page.getByLabel('Điện thoại',{exact:true}).fill('0907654321');
+    await page.getByLabel('Bàn phục vụ').selectOption(table.id);
+    await page.getByLabel('Mã phục vụ tại bàn').fill(active.visit);
+    const created=page.waitForResponse(r=>r.url().endsWith('/api/orders')&&r.request().method()==='POST');
+    await page.getByRole('button',{name:'Đặt món tại quán',exact:true}).click();
+    const response=await created;assert.equal(response.status(),200);
+    const order=await response.json();assert.equal(order.tableid,table.id);
+    await page.getByRole('dialog').getByRole('link',{name:/Theo dõi đơn hàng/}).click();
+    await page.getByText('Bàn · '+table.id,{exact:true}).waitFor();
+    const stored=(await request('work',undefined,adminSession)).body.orders.find(o=>o.id===order.id);
+    assert.equal(stored.visit,active.visit);
+    await screenshot(page,'order-with-table');
+    assert.deepEqual(errors,[]);
+  } finally {await context.close();}
 });
 
 test('booking uses the configured deposit hold and table board is not duplicated', browserOptions, async () => {
@@ -202,7 +197,7 @@ test('booking uses the configured deposit hold and table board is not duplicated
   try {
     await page.goto(origin + '/booking');
     await login(page, memberEmail, memberPassword);
-    await page.getByText('Hoàn tất cọc trong 7 phút để xác nhận lịch.', { exact: true }).waitFor();
+    await page.getByText('Hoàn tất cọc trong 7 phút (không quá giờ kết thúc lịch) để xác nhận lịch.', { exact: true }).waitFor();
     const sentAt = Date.now();
     const created = page.waitForResponse(r => r.url().endsWith('/api/book') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Giữ bàn · thanh toán trong 7 phút', exact: true }).click();

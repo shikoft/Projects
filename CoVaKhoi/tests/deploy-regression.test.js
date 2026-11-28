@@ -168,26 +168,25 @@ test('POS requires a real table for dine-in and leaves no orphan order on failur
   assert.ok(takeaway.id);
 });
 
-test('an unpaid guest order cannot occupy a table and a paid retry cannot create another visit', async () => {
-  const order = await ok('orders', basket({ kind: 'DINE_IN', method: 'CASH' }));
-  const input = { code: order.id, phone, tableid: 'B09' };
-  const beforeTable = (await ok('tables')).find(table => table.id === input.tableid);
-  assert.equal(beforeTable.state, 'AVAILABLE');
-  const denied = await request('seat', input);
-  assert.equal(denied.status, 409);
-  assert.match(denied.data.error, /Thanh toán/);
-  const unchanged = (await ok('tables')).find(table => table.id === input.tableid);
-  assert.equal(unchanged.state, 'AVAILABLE');
-  assert.equal(unchanged.version, beforeTable.version);
-  await ok('pay', { id: order.payment.id, verified: true }, admin);
-  const results = await Promise.all([ok('seat', input), ok('seat', input)]);
-  assert.ok(results.every(result => result.tableid === input.tableid));
-  const occupied = (await ok('tables')).find(table => table.id === input.tableid);
-  assert.equal(occupied.state, 'OCCUPIED');
-  assert.equal(occupied.version, beforeTable.version + 1);
-  assert.equal((await request('seat', { ...input, tableid: 'B10' })).status, 409);
-  await ok('order-action', { id: order.id, state: 'CANCELLED' }, admin);
-  assert.equal((await request('seat', input)).status, 409);
+test('guest cannot claim a table; only a staff-opened visit accepts its code', async () => {
+  const basketInput = basket({ kind: 'DINE_IN', method: 'CASH' });
+  assert.equal((await request('orders', basketInput)).status, 400);
+  const t = (await ok('tables')).find(t => t.id === 'B09');
+  assert.equal(t.state, 'AVAILABLE');
+  assert.equal((await request('orders', {...basketInput,tableid:t.id,visitCode:'wrong'})).status,409);
+  await ok('table',{id:t.id,state:'OCCUPIED',version:t.version},admin);
+  const active=(await ok('work',undefined,admin)).tables.find(x=>x.id===t.id);
+  assert.ok(active.visit);
+  assert.equal((await request('orders',{...basketInput,tableid:t.id,visitCode:'wrong'})).status,403);
+  const input={...basketInput,tableid:t.id,visitCode:active.visit};
+  const a=await ok('orders',input); const b=await ok('orders',input);
+  assert.notEqual(a.id,b.id);
+  const orders=(await ok('work',undefined,admin)).orders;
+  assert.ok(orders.filter(o=>[a.id,b.id].includes(o.id)).every(o=>o.visit===active.visit));
+  assert.equal((await ok('tables')).find(x=>x.id===t.id).version,t.version+1);
+  await ok('order-action',{id:a.id,state:'CANCELLED'},admin);
+  await ok('order-action',{id:b.id,state:'CANCELLED'},admin);
+  await ok('table',{id:t.id,state:'CLEANING',version:active.version},admin);
 });
 
 test('booking expiry uses the configured hold duration', async () => {

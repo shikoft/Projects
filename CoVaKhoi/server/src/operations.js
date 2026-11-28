@@ -40,14 +40,11 @@ export async function account(tx, u) {
     vouchers: await tx.all('SELECT * FROM vouchers WHERE uid=? ORDER BY id', u.id),
     rewards: await tx.all('SELECT * FROM rewards WHERE active=1 ORDER BY points'),
     orders: await tx.all(
-      'SELECT id,total,state,phone,created FROM orders WHERE uid=? ORDER BY created DESC',
-      u.id
+      'SELECT id,total,state,phone,created FROM orders WHERE uid=? ORDER BY created DESC', u.id
     ),
     bookings: await tx.all(
       "SELECT b.id,b.tableid,b.guests,b.startat,b.endat,b.state,b.deposit,b.phone,b.created " +
-      "FROM bookings b JOIN member_bookings m ON m.bookingid=b.id " +
-      "WHERE m.uid=? ORDER BY b.startat DESC",
-      u.id
+      "FROM bookings b JOIN member_bookings m ON m.bookingid=b.id WHERE m.uid=? ORDER BY b.startat DESC", u.id
     ),
     payments: (
       await tx.all(
@@ -62,13 +59,14 @@ export async function workplace(tx, u) {
   const orders = await tx.all('SELECT * FROM orders ORDER BY created DESC');
   const payments = await tx.all('SELECT * FROM payments ORDER BY created DESC');
   const bookings = await tx.all('SELECT * FROM bookings ORDER BY startat DESC');
+  const visits = new Map((await tx.all("SELECT id,visit FROM tableshop WHERE state='OCCUPIED'")).map(t => [t.id, t.visit]));
   return {
     orders: orders.map(o => ({
       ...o,
       lines: JSON.parse(o.lines),
       payment: payments.find(p => p.purpose === 'ORDER' && p.target === o.id),
     })),
-    tables: await publicTables(tx, stamp, stamp),
+    tables: (await publicTables(tx, stamp, stamp)).map(t => ({ ...t, visit: visits.get(t.id) || '' })),
     bookings: bookings.map(b => ({
           ...b,
           state: b.state === 'HOLD' && b.expiry < stamp ? 'EXPIRED' : b.state,

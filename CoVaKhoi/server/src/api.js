@@ -158,7 +158,7 @@ export function api(db, notify, hasSocket) {
         }
       } else {
         if (route === 'webhooks/sepay') return webhook(tx, b, req.headers.authorization);
-        if (route === 'seat') return selectSeat(tx, b);
+        if (route === 'seat') return selectSeat(tx, b, user);
         if (route === 'track') return track(tx, b);
         if (route === 'quote') {
           const { subtotal, discount, fee, total } = await quotation(
