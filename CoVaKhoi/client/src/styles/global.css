@@ -1963,3 +1963,8 @@ body, body :not(.hero):not(.hero *) {
 .catalogList { height:auto!important; }
 .catalogList .tablewrap { height:auto!important; }
 @media(max-width:600px) { .ck-pager { justify-content:center; } .ck-page-count { flex-basis:100%; text-align:center; } }
+
+/* Topping editor keeps the existing visual system. */
+.menu-extra-editor{display:grid;gap:10px;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0;margin:0;}
+.menu-extra-editor legend{font-size:13px;font-weight:600;color:var(--muted);padding:0 6px;}
+.cartline .textlink{display:block;margin-top:6px;font-size:12px;}

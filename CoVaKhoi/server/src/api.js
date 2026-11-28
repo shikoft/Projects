@@ -14,6 +14,7 @@ import {
   requireThat,
 } from './common.js';
 import { config } from './seed.js';
+import { publicMenuProduct } from './menu-options.js';
 import { clientAddress, consumeRateLimit } from './rate-limit.js';
 import { book, publicTables, bookingAction, tableAction, period } from './booking.js';
 import { pagedList, memberPayment } from './pagination.js';
@@ -127,9 +128,9 @@ export function api(db, notify, hasSocket) {
               hold: cfg.hold,
               earn: cfg.earn,
             },
-            products: await tx.all(
+            products: (await tx.all(
               'SELECT id,name,category,description,price,image FROM products WHERE active=1 ORDER BY id'
-            ),
+            )).map(p=>publicMenuProduct(p,cfg)),
             promos: await tx.all(
               'SELECT title,kind,value FROM promos WHERE active=1 AND startat<=? AND endat>?',
               stamp,
@@ -164,13 +165,12 @@ export function api(db, notify, hasSocket) {
         if (route === 'seat') return selectSeat(tx, b, user);
         if (route === 'track') return track(tx, b);
         if (route === 'quote') {
-          const { subtotal, discount, fee, total } = await quotation(
-            tx,
-            user?.role === 'CUSTOMER' ? user : null,
-            b,
-            choice(b.kind || 'DELIVERY', ['DELIVERY', 'DINE_IN'])
+          const kind=choice(b.kind || 'DELIVERY', ['DELIVERY', 'DINE_IN','TAKEAWAY']);
+          if(kind==='TAKEAWAY') permit(user,'pos');
+          const { lines, subtotal, discount, fee, total } = await quotation(
+            tx, user?.role === 'CUSTOMER' ? user : null, b, kind
           );
-          return { subtotal, discount, fee, total };
+          return { lines: lines.map(({recipe,...row})=>row), subtotal, discount, fee, total };
         }
         if (route === 'captcha') return challenge(tx);
         if (route === 'forgot-password') {

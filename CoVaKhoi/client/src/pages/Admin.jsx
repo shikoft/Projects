@@ -16,6 +16,7 @@ import {
   useTask,
 } from '../components/Common.jsx';
 import { Staff } from './Staff.jsx';
+import ProductOptionsEditor from '../components/ProductOptionsEditor.jsx';
 const sections = [
   'Tổng quan',
   'Vận hành',
@@ -267,6 +268,7 @@ export default function Admin() {
     [workerQuery, setWorkerQuery] = useState(''),
     [memberQuery, setMemberQuery] = useState(''),
     [productQuery, setProductQuery] = useState(''),
+    [optionsFor,setOptionsFor]=useState(null),
     [spec, E] = useState(null),
     task = useTask();
   if (!data) return <p className="wrap section">{error || 'Đang tải quản trị…'}</p>;
@@ -369,13 +371,15 @@ export default function Admin() {
               <div className="catalogList">
               <DataTable
                 empty="Không tìm thấy món phù hợp." resetKey={productQuery} label="món"
-                columns={['Món', 'Danh mục', 'Giá', 'Trạng thái', '']}
+                columns={['Món', 'Danh mục', 'Giá', 'Topping', 'Trạng thái', '']}
                 rows={matchingProducts.map(p => [
                   <>{p.name}<small>{p.id}</small></>,
                   p.category,
                   fmt(p.price),
+                  p.category==='Bánh ngọt'?'Theo phần':(p.customization.toppings.length-1)+' lựa chọn',
                   p.active ? 'Đang bán' : 'Tạm ngừng',
-                  <button onClick={() => product(p)}>Sửa</button>,
+                  <div className="actionrow"><button onClick={() => product(p)}>Sửa</button>
+                    {p.category!=='Bánh ngọt'&&<button onClick={()=>setOptionsFor(p)}>Topping</button>}</div>,
                 ])}
               />
               </div>
@@ -712,6 +716,7 @@ export default function Admin() {
         </div>
       </div>
       {spec && <Editor spec={spec} close={() => E(null)} done={done} />}
+      {optionsFor && <ProductOptionsEditor p={optionsFor} ingredients={data.ingredients} close={()=>setOptionsFor(null)} done={done}/>}
     </main>
   );
 }

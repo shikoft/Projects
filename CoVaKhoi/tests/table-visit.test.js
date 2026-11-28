@@ -182,3 +182,21 @@ test('15: maintenance tables cannot be reserved even for a future time slot',()=
   await throws(write(db,tx=>book(tx,b)),409);
   assert.equal((await row(db,'SELECT COUNT(*) AS n FROM bookings')).n,0);
 }));
+
+
+test('menu: topping price and per-portion ingredient snapshot are consumed exactly once',()=>fixture(async db=>{
+  const items=[{id:'M13',qty:2,size:'L',topping:'Thêm đào',price:1}];
+  const q=await write(db,tx=>quotation(tx,null,{items},'TAKEAWAY'));
+  assert.equal(q.subtotal,118000);
+  assert.deepEqual(q.lines[0].recipe,{tea:9,fruit:86});
+  assert.equal(q.lines[0].toppingPrice,5000);
+  const fruit=(await row(db,'SELECT quantity FROM ingredients WHERE id=?','fruit')).quantity;
+  const tea=(await row(db,'SELECT quantity FROM ingredients WHERE id=?','tea')).quantity;
+  const r=await write(db,tx=>createOrder(tx,staff,input({kind:'TAKEAWAY',items,expectedTotal:q.total}),true));
+  assert.equal(JSON.parse((await order(db,r.id)).lines)[0].topping,'Thêm đào');
+  await act(db,r,'PREPARING');
+  assert.equal((await row(db,'SELECT quantity FROM ingredients WHERE id=?','fruit')).quantity,fruit-172);
+  assert.equal((await row(db,'SELECT quantity FROM ingredients WHERE id=?','tea')).quantity,tea-18);
+  await throws(act(db,r,'PREPARING'),409);
+  assert.equal((await row(db,'SELECT quantity FROM ingredients WHERE id=?','fruit')).quantity,fruit-172);
+}));

@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { fmt } from '../api.js';
 import { Icon, Modal, Select, Field, useStore } from './Common.jsx';
 import { usePage, PageBar } from './Pagination.jsx';
+import { matchesMenu } from '../menu.js';
+import { Notice } from './Common.jsx';
 export function Card({ p, choose }) {
   return (
     <article className="product">
@@ -21,81 +23,47 @@ export function Card({ p, choose }) {
     </article>
   );
 }
-export function Customize({ p, close, add }) {
-  const [size, S] = useState('S'),
-    [sugar, G] = useState('100%'),
-    [ice, I] = useState('Vừa'),
-    [topping, T] = useState('Không'),
-    [qty, Q] = useState(1),
-    [note, N] = useState('');
-  const price = p.price + { S: 0, M: 6000, L: 12000 }[size] + (topping === 'Không' ? 0 : 5000);
-  return (
-    <Modal title={p.name} onClose={close}>
-      <img className="detailphoto" src={p.image} alt={p.name} />
-      <p>{p.description}</p>
-      <form
-        className="form"
-        onSubmit={e => {
-          e.preventDefault();
-          add({
-            id: p.id,
-            name: p.name,
-            image: p.image,
-            size,
-            sugar,
-            ice,
-            topping,
-            qty,
-            price,
-            note,
-          });
-          close();
-        }}
-      >
-        {p.category !== 'Bánh ngọt' && (
-          <div className="grid2">
-            <Select
-              title="Kích cỡ"
-              value={size}
-              onChange={e => S(e.target.value)}
-              options={['S', 'M', 'L']}
-            />
-            <Select
-              title="Topping"
-              value={topping}
-              onChange={e => T(e.target.value)}
-              options={['Không', 'Trân châu', 'Kem sữa']}
-            />
-            <Select
-              title="Đường"
-              value={sugar}
-              onChange={e => G(e.target.value)}
-              options={['0%', '50%', '100%']}
-            />
-            <Select
-              title="Đá"
-              value={ice}
-              onChange={e => I(e.target.value)}
-              options={['Không', 'Ít', 'Vừa']}
-            />
-          </div>
-        )}
-        <div className="grid2">
-          <Field
-            title="Số lượng"
-            type="number"
-            min="1"
-            max="30"
-            required
-            value={qty}
-            onChange={e => Q(Number(e.target.value))}
-          />
-          <Field title="Ghi chú" maxLength={150} value={note} onChange={e => N(e.target.value)} />
-        </div>
-        <button className="primary">Thêm món · {fmt(qty * price)}</button>
-      </form>
-    </Modal>
-  );
+export function Customize({ p, close, add, initial }) {
+  const policy = p.customization;
+  const [size,S]=useState(()=>policy?.sizes.some(x=>x.value===initial?.size)?initial.size:policy?.sizes[0]?.value||'S');
+  const [sugar,G]=useState(()=>policy?.sugar.includes(initial?.sugar)?initial.sugar:policy?.defaultSugar||'100%');
+  const [ice,I]=useState(()=>policy?.ice.includes(initial?.ice)?initial.ice:policy?.defaultIce||'Vừa');
+  const [topping,T]=useState(()=>policy?.toppings.some(x=>x.name===initial?.topping)?initial.topping:'Không');
+  const [qty,Q]=useState(initial?.qty||1), [note,N]=useState(initial?.note||'');
+  if(!policy) return <Modal title={p.name} onClose={close}><Notice text="Chưa tải được tùy chọn món. Vui lòng tải lại trang." /></Modal>;
+  const s=policy.sizes.find(x=>x.value===size), t=policy.toppings.find(x=>x.name===topping);
+  const price=p.price+(s?.price||0)+(t?.price||0);
+  const changed=initial && (size!==initial.size || sugar!==initial.sugar || ice!==initial.ice || topping!==initial.topping);
+  return <Modal title={p.name} onClose={close}>
+    <img className="detailphoto" src={p.image} alt={p.name}/>
+    <p>{p.description}</p>
+    <form className="form" onSubmit={e=>{
+      e.preventDefault();
+      if(!s||!t||!Number.isInteger(qty)||qty<1||qty>30) return;
+      add({id:p.id,name:p.name,category:p.category,image:p.image,size,sugar,ice,topping,qty,price,note});close();
+    }}>
+      {changed && <p className="notice">Kiểm tra lại tùy chọn đã chọn trước khi lưu món.</p>}
+      {policy.portion && <p className="muted">{policy.portion}</p>}
+      <div className="grid2">
+        {policy.sizes.length>1 && <Select title="Kích cỡ" value={size} onChange={e=>S(e.target.value)} options={policy.sizes.map(x=>[x.value,x.value+(x.price?' · +'+fmt(x.price):'')])}/>}
+        {policy.toppings.length>1 && <Select title="Topping riêng của món" value={topping} onChange={e=>T(e.target.value)} options={policy.toppings.map(x=>[x.name,x.name+(x.price?' · +'+fmt(x.price):'')])}/>}
+        {policy.sugar.length>1 && <Select title="Đường" value={sugar} onChange={e=>G(e.target.value)} options={policy.sugar}/>}
+        {policy.ice.length>1 && <Select title="Đá" value={ice} onChange={e=>I(e.target.value)} options={policy.ice}/>}
+      </div>
+      {policy.toppings.length===1 && <small className="muted">Món này không có topping bổ sung.</small>}
+      <div className="grid2">
+        <Field title="Số lượng" type="number" min="1" max="30" step="1" required value={qty} onChange={e=>Q(Number(e.target.value))}/>
+        <Field title="Ghi chú" maxLength={150} value={note} onChange={e=>N(e.target.value)}/>
+      </div>
+      <div className="invoice">
+        <span>Giá gốc <b>{fmt(p.price)}</b></span>
+        {s?.price>0 && <span>Phụ thu size <b>{fmt(s.price)}</b></span>}
+        {t?.price>0 && <span>Phụ thu topping <b>{fmt(t.price)}</b></span>}
+        <span>Đơn giá <strong>{fmt(price)}</strong></span>
+      </div>
+      <button className="primary" disabled={!s||!t||!Number.isInteger(qty)||qty<1||qty>30}>{initial?'Cập nhật món':'Thêm món'} · {fmt(qty*price)}</button>
+    </form>
+  </Modal>;
 }
 export function Menu({ featured = false }) {
   const { boot, add } = useStore(),
@@ -107,7 +75,7 @@ export function Menu({ featured = false }) {
     : boot.products.filter(
         p =>
           (category === 'Tất cả' || p.category === category) &&
-          p.name.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi').trim())
+          matchesMenu(p,search)
       );
   const page = usePage(list.length, 12, category + '\n' + search);
   return (
@@ -125,7 +93,7 @@ export function Menu({ featured = false }) {
           <label className="search">
             <Icon name="search" />
             <input
-              placeholder="Tìm thức uống"
+              placeholder="Tìm món, mã hoặc danh mục"
               aria-label="Tìm thức uống"
               value={search}
               onChange={e => S(e.target.value)}

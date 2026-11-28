@@ -17,6 +17,8 @@ import {
 } from '../components/Common.jsx';
 import { PagedList, useRemotePage, PageBar } from '../components/Pagination.jsx';
 import FeedbackForm from '../components/FeedbackForm.jsx';
+import { Customize } from '../components/Shop.jsx';
+import { describeLine } from '../menu.js';
 const storeReceipt = (id, phone) => {
   try {
     sessionStorage.setItem('ck-track-' + id, phone);
@@ -69,11 +71,15 @@ export function Checkout() {
   const zones = Object.keys(boot.config.zones || {}),
     [zone, Z] = useState(''),
     [voucher, V] = useState(''),
-    [quoted, H] = useState(null),
+    [quoteResponse, H] = useState(null),
     [quoteError, J] = useState('');
   const dining = useRemote(kind === 'DINE_IN' ? 'tables' : 'bootstrap');
   const activeTables = Array.isArray(dining.data) ? dining.data.filter(t => t.state === 'OCCUPIED') : [];
   const [tableid, setTableid] = useState('');
+  const [editing, setEditing] = useState(null);
+  const editProduct=editing===null?null:boot.products.find(p=>p.id===cart[editing]?.id);
+  const quoteKey=JSON.stringify([cart,kind,zone,voucher,boot.config.fee,boot.config.zones]);
+  const quoted=quoteResponse?.key===quoteKey?quoteResponse.data:null;
   useEffect(() => {
     let live = true;
     H(null);
@@ -81,7 +87,7 @@ export function Checkout() {
     if (cart.length && (kind === 'DINE_IN' || !zones.length || zone))
       api('quote', { items: cart, zone, voucher, kind })
         .then(r => {
-          if (live) H(r);
+          if (live) H({key:quoteKey,data:r});
         })
         .catch(e => {
           if (live) J(e.message);
@@ -89,7 +95,7 @@ export function Checkout() {
     return () => {
       live = false;
     };
-  }, [cart, kind, zone, voucher, boot.config.fee, JSON.stringify(boot.config.zones)]);
+  }, [quoteKey]);
   const total = cart.reduce((s, l) => s + l.price * l.qty, 0);
   const wallet = member ? account.data?.wallet : undefined;
   const walletEnough = Boolean(quoted && wallet !== undefined && wallet >= quoted.total);
@@ -134,10 +140,12 @@ export function Checkout() {
                 <div>
                   <b>{l.name}</b>
                   <small>
-                    {l.size} · {l.sugar} đường · Đá {l.ice.toLowerCase()} · {l.topping}
+                    {describeLine(l)}
                   </small>
                   {l.note && <small>{l.note}</small>}
-                  <strong>{fmt(l.price * l.qty)}</strong>
+                  <strong>{fmt((quoted?.lines?.[i]?.price ?? l.price) * l.qty)}</strong>
+                  <button type="button" className="textlink" disabled={!boot.products.some(p=>p.id===l.id)} onClick={()=>setEditing(i)}>Sửa tùy chọn</button>
+                  {!boot.products.some(p=>p.id===l.id) && <small className="alerttext">Món đã ngừng bán. Vui lòng bỏ khỏi giỏ.</small>}
                 </div>
                 <div className="step">
                   <button aria-label="Giảm số lượng" onClick={() => qty(i, l.qty - 1)}>
@@ -226,7 +234,7 @@ export function Checkout() {
             )}
             <div className="invoice">
               <span>
-                Tạm tính <b>{fmt(total)}</b>
+                Tạm tính <b>{fmt(quoted?.subtotal ?? total)}</b>
               </span>
               {kind === 'DELIVERY' && (
                 <span>
@@ -255,6 +263,8 @@ export function Checkout() {
           </a>
         </div>
       )}
+      {editProduct && <Customize key={editing+'-'+editProduct.id} p={editProduct} initial={cart[editing]}
+        close={()=>setEditing(null)} add={item=>setCart(cart.map((l,i)=>i===editing?item:l))}/>}
       {result && (
         <Receipt result={result} close={() => location.assign('/track-order/' + result.id)} />
       )}
@@ -517,7 +527,7 @@ export function Track() {
             )}
             {result.lines?.map((l, i) => (
               <p key={i}>
-                {l.qty} × {l.name} · {l.size}
+                {l.qty} × {l.name} · {describeLine(l)}{l.note?' · '+l.note:''}
               </p>
             ))}
             {result.table && (

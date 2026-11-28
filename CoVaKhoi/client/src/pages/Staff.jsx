@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { api, createOnce, fmt, dt, label, formData, next } from '../api.js';
 import {
   Icon,
@@ -15,6 +15,7 @@ import {
   RemoteDataTable,
 } from '../components/Common.jsx';
 import { Customize } from '../components/Shop.jsx';
+import { describeLine, matchesMenu } from '../menu.js';
 import { useRemotePage, usePage, PageBar } from '../components/Pagination.jsx';
 export function Gate({ admin = false, children }) {
   const { boot, login } = useStore();
@@ -115,7 +116,7 @@ export function Staff({ embedded = false }) {
                 </div>
                 <Pill value={o.state} />
               </div>
-              <p>{o.lines.map(l => l.qty + ' × ' + l.name + ' (' + l.size + ')').join(', ')}</p>
+              <p>{o.lines.map(l => l.qty + ' × ' + l.name + ' (' + describeLine(l) + (l.note?' · '+l.note:'') + ')').join(', ')}</p>
               {o.kind === 'DINE_IN' && !data.tables.some(t => t.id === o.tableid && t.state === 'OCCUPIED' && t.visit && t.visit === o.visit) && !['COMPLETED','CANCELLED'].includes(o.state) && can('orders') && (
                 <form className="form" onSubmit={e => { e.preventDefault(); action('seat', { code:o.id, tableid:formData(e).tableid }); }}>
                   <Select title="Gắn bàn cho đơn cũ" name="tableid" required options={[["", "Chọn bàn đang phục vụ"], ...data.tables.filter(t => t.state === 'OCCUPIED' && t.visit).map(t => [t.id,t.name])]} />
@@ -410,7 +411,7 @@ export function Staff({ embedded = false }) {
                 <div>
                   {l.qty} × {l.name}
                   <small>
-                    {l.size} · {l.sugar} đường · Đá {l.ice} · {l.topping} {l.note}
+                    {describeLine(l)} {l.note}
                   </small>
                 </div>
                 {fmt(l.price * l.qty)}
@@ -440,16 +441,29 @@ function POS({ tables }) {
     [items, L] = useState([]),
     [product, P] = useState(null),
     [search, S] = useState(''),
+    [category, setCategory] = useState('Tất cả'),
+    [editing, setEditing] = useState(null),
+    [quoteResponse,setQuoteResponse] = useState(null),
+    [quoteError,setQuoteError] = useState(''),
     [kind, K] = useState('TAKEAWAY'),
     [method, M] = useState('CASH'),
     [tableid, setTableid] = useState(''),
     [receipt, R] = useState(null),
     task = useTask();
-  const products = boot.products.filter(p => p.name.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi').trim()));
-  const page = usePage(products.length, 6, search);
+  const products = boot.products.filter(p => (category==='Tất cả'||p.category===category)&&matchesMenu(p,search));
+  const page = usePage(products.length, 6, category+'\n'+search);
+  const quoteKey=JSON.stringify([kind,items]);
+  const quote=quoteResponse?.key===quoteKey?quoteResponse.data:null;
+  useEffect(()=>{
+    let live=true;
+    setQuoteResponse(null);setQuoteError('');
+    if(items.length) api('quote',{kind,items}).then(data=>{if(live)setQuoteResponse({key:quoteKey,data});}).catch(e=>{if(live)setQuoteError(e.message);});
+    return ()=>{live=false;};
+  },[quoteKey]);
   const seatOptions = tables.filter(t => (t.state === 'AVAILABLE' && !t.busy && t.stateNow !== 'RESERVED') || (t.state === 'OCCUPIED' && t.visit));
   async function submit(e) {
     e.preventDefault();
+    if(!quote) return;
     const b = formData(e);
     await task.run(async () => {
       const r = await createOnce('pos', {
@@ -459,6 +473,7 @@ function POS({ tables }) {
         method,
         items,
         memberAuthorized: !!b.memberPassword,
+        expectedTotal: quote.total,
       });
       R(r);
       L([]);
@@ -470,9 +485,10 @@ function POS({ tables }) {
       <div className="panel">
         <h2>Chọn món</h2>
         <Field title="Tìm trong thực đơn" value={search} onChange={e => S(e.target.value)} />
+        <Select title="Danh mục món" value={category} onChange={e=>setCategory(e.target.value)} options={['Tất cả',...new Set(boot.products.map(p=>p.category))]}/>
         <div className="poslist">
           {products.slice(page.start, page.end).map(p => (
-              <button key={p.id} onClick={() => P(p)}>
+              <button key={p.id} onClick={() => {setEditing(null);P(p);}}>
                 <img src={p.image} alt="" />
                 <span>
                   {p.name}
@@ -519,22 +535,26 @@ function POS({ tables }) {
         {items.map((l, i) => (
           <div className="rowitem" key={i}>
             <span>
-              {l.qty} × {l.name} · {l.size}
+              {l.qty} × {l.name}<small>{describeLine(l)}{l.note?' · '+l.note:''}</small>
+              <small>{fmt((quote?.lines?.[i]?.price ?? l.price)*l.qty)}</small>
             </span>
-            <button type="button" onClick={() => L(items.filter((_, j) => j !== i))}>
-              Bỏ
-            </button>
+            <div className="actionrow">
+              <button type="button" disabled={!boot.products.some(p=>p.id===l.id)} onClick={()=>{setEditing(i);P(boot.products.find(p=>p.id===l.id));}}>Sửa</button>
+              <button type="button" onClick={() => L(items.filter((_, j) => j !== i))}>Bỏ</button>
+            </div>
           </div>
         ))}
         <p>
-          Tạm tính <b>{fmt(items.reduce((s, l) => s + l.qty * l.price, 0))}</b>
+          Tạm tính <b>{fmt(quote?.subtotal ?? items.reduce((s,l)=>s+l.qty*l.price,0))}</b>
         </p>
-        <Notice text={task.error} />
-        <button disabled={!items.length || task.busy || (kind === 'DINE_IN' && !seatOptions.some(t => t.id === tableid))} className="primary">
+        {quote && <div className="invoice"><span>Ưu đãi <b>{fmt(quote.discount)}</b></span><span>Tổng thanh toán <strong>{fmt(quote.total)}</strong></span></div>}
+        <Notice text={task.error || quoteError} />
+        <button disabled={!items.length || !quote || task.busy || (kind === 'DINE_IN' && !seatOptions.some(t => t.id === tableid))} className="primary">
           Lập đơn tại quầy
         </button>
       </form>
-      {product && <Customize p={product} close={() => P(null)} add={v => L([...items, v])} />}
+      {product && <Customize key={product.id+'-'+editing} p={product} initial={editing===null?undefined:items[editing]}
+        close={()=>{P(null);setEditing(null);}} add={v=>L(current=>editing===null?[...current,v]:current.map((l,i)=>i===editing?v:l))}/>}
       {receipt && (
         <Modal title="Đã lập phiếu" onClose={() => R(null)}>
           <p className="code">{receipt.id}</p>

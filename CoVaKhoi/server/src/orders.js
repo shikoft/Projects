@@ -2,35 +2,22 @@ import { id, now, integer, line, phoneNumber, choice, requireThat } from './comm
 import { newPayment, showPayment, balance, postLedger, settle, refund } from './payments.js';
 import { ensureSeatable } from './booking.js';
 import { config } from './seed.js';
+import { selectMenuOptions } from './menu-options.js';
 
-async function priceLine(tx, input) {
-  const p = await tx.one('SELECT * FROM products WHERE id=? AND active=1', input.id);
+async function priceLine(tx, input, cfg) {
+  requireThat(input && typeof input === 'object' && !Array.isArray(input), 'Dòng món không hợp lệ.');
+  const p = await tx.one('SELECT * FROM products WHERE id=? AND active=1', line(input.id,40));
   requireThat(p, 'Món tạm ngừng bán.');
-  const isCake = p.category === 'Bánh ngọt';
-  const size = choice(input.size || 'S', isCake ? ['S'] : ['S', 'M', 'L']);
-  const topping = choice(
-    input.topping || 'Không',
-    isCake ? ['Không'] : ['Không', 'Trân châu', 'Kem sữa']
-  );
+  const { size, topping, sugar, ice } = selectMenuOptions(p,cfg,input);
   const qty = integer(input.qty, 1, 30);
   const recipe = JSON.parse(p.recipe);
-  for (const k of Object.keys(recipe))
-    recipe[k] = Math.ceil(recipe[k] * { S: 1, M: 1.2, L: 1.45 }[size]);
-  if (topping !== 'Không')
-    recipe[topping === 'Kem sữa' ? 'milk' : 'syrup'] =
-      (recipe[topping === 'Kem sữa' ? 'milk' : 'syrup'] || 0) + 20;
-  const price = p.price + { S: 0, M: 6000, L: 12000 }[size] + (topping === 'Không' ? 0 : 5000);
+  for (const k of Object.keys(recipe)) recipe[k] = Math.ceil(recipe[k] * size.factor);
+  for (const [k,v] of Object.entries(topping.recipe)) recipe[k] = (recipe[k] || 0) + v;
+  const price = p.price + size.price + topping.price;
   return {
-    id: p.id,
-    name: p.name,
-    price,
-    qty,
-    size,
-    topping,
-    sugar: choice(input.sugar || '100%', ['0%', '50%', '100%']),
-    ice: choice(input.ice || 'Vừa', ['Không', 'Ít', 'Vừa']),
-    note: line(input.note || '', 150, 0),
-    recipe,
+    id: p.id, name: p.name, category: p.category, price, qty,
+    size: size.value, sizePrice: size.price, topping: topping.name, toppingPrice: topping.price,
+    sugar, ice, note: line(input.note || '', 150, 0), recipe,
   };
 }
 export async function quotation(tx, customer, b, kind = 'DELIVERY') {
@@ -40,7 +27,7 @@ export async function quotation(tx, customer, b, kind = 'DELIVERY') {
     'Giỏ hàng trống hoặc quá lớn.'
   );
   const lines = [];
-  for (const item of b.items) lines.push(await priceLine(tx, item));
+  for (const item of b.items) lines.push(await priceLine(tx, item, cfg));
   const subtotal = lines.reduce((s, l) => s + l.price * l.qty, 0);
   let discount = 0;
   integer(subtotal, 0, 1000000000);
@@ -67,7 +54,7 @@ export async function quotation(tx, customer, b, kind = 'DELIVERY') {
     requireThat(v, 'Voucher không hợp lệ.');
     let amt = v.kind === 'PERCENT' ? Math.floor((subtotal * v.value) / 100) : v.value;
     if (v.kind === 'TOPPING')
-      amt = lines.some(l => l.topping !== 'Không') ? Math.min(5000, v.value) : 0;
+      amt = Math.min(v.value, Math.max(0, ...lines.map(l => l.toppingPrice)));
     if (v.kind === 'LATTE')
       amt = lines.some(l => l.id === 'M06')
         ? Math.min(lines.find(l => l.id === 'M06').price, v.value)

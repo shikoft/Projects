@@ -560,3 +560,53 @@ test('client page bounds clamp deleted pages and handle empty lists', async () =
   assert.deepEqual(pageBounds(13,9,12),{page:2,pages:2,start:12,end:13});
   assert.deepEqual(pageBounds(0,5,12),{page:1,pages:1,start:0,end:0});
 });
+
+
+test('menu: each SKU has explicit options; API rejects wrong topping and protects ingredient recipe',async()=>{
+  const boot=await good('bootstrap');
+  assert.equal(boot.products.length,48);
+  const byId=id=>boot.products.find(p=>p.id===id).customization;
+  assert.deepEqual(byId('M01').sizes.map(s=>s.value),['S']);
+  assert.deepEqual(byId('M01').ice,['Không']);
+  assert.ok(byId('M01').toppings.some(t=>t.name==='Shot espresso'));
+  assert.ok(byId('M13').toppings.some(t=>t.name==='Thêm đào'));
+  assert.ok(!byId('M13').toppings.some(t=>t.name==='Shot espresso'));
+  assert.deepEqual(byId('M45').toppings.map(t=>t.name),['Không']);
+  for(const p of boot.products) for(const t of p.customization.toppings) assert.equal(t.recipe,undefined);
+  const quote=items=>call('quote',{kind:'DINE_IN',items});
+  for(const invalid of [
+    {id:'M01',size:'L'},{id:'M01',ice:'Vừa'},{id:'M13',topping:'Shot espresso'},
+    {id:'M23',topping:'Trân châu'},{id:'M45',size:'M'},{id:'M45',topping:'Thêm sữa tươi'},
+    {id:'M45',sugar:'50%'},{id:'M06',qty:0},{id:'missing'}
+  ]) assert.equal((await quote([{qty:1,...invalid}])).status,400,JSON.stringify(invalid));
+  const q=await good('quote',{kind:'DINE_IN',items:[{id:'M06',size:'M',topping:'Shot espresso',qty:2,price:1}]});
+  assert.equal(q.subtotal,112000);
+  assert.equal(q.lines[0].price,56000);
+  assert.equal(q.lines[0].toppingPrice,5000);
+  assert.equal(q.lines[0].recipe,undefined);
+  const cake=await good('quote',{kind:'DINE_IN',items:[{id:'M45',qty:1,size:'S',sugar:'100%',ice:'Vừa',topping:'Không'}]});
+  assert.equal(cake.lines[0].sugar,'Không áp dụng');
+  assert.equal(cake.lines[0].ice,'Không áp dụng');
+  assert.equal((await call('quote',{kind:'TAKEAWAY',items:[{id:'M01',qty:1}]})).status,401);
+  const pos=await good('quote',{kind:'TAKEAWAY',items:[{id:'M01',qty:1}]},staff);
+  assert.equal(pos.fee,0);
+});
+test('menu: admin configures one SKU independently, validates real stock and resets just that SKU',async()=>{
+  const before=(await good('manage',undefined,admin)).config;
+  const b={action:'product-toppings',id:'M13',toppings:[{name:'Thêm cam đặc biệt',price:7000,ingredient:'fruit',quantity:50}]};
+  assert.equal((await call('manage',b,staff)).status,403);
+  assert.equal((await call('manage',{...b,toppings:[{...b.toppings[0],ingredient:'missing'}]},admin)).status,400);
+  assert.equal((await call('manage',{...b,id:'M45'},admin)).status,400);
+  assert.equal((await call('manage',{...b,toppings:[b.toppings[0],b.toppings[0]]},admin)).status,400);
+  await good('manage',b,admin);
+  const fresh=await good('bootstrap');
+  assert.deepEqual(fresh.products.find(p=>p.id==='M13').customization.toppings.map(t=>[t.name,t.price]),[['Không',0],['Thêm cam đặc biệt',7000]]);
+  assert.ok(fresh.products.find(p=>p.id==='M14').customization.toppings.some(t=>t.name==='Thêm vải'));
+  const q=await good('quote',{kind:'DINE_IN',items:[{id:'M13',qty:1,topping:'Thêm cam đặc biệt'}]});
+  assert.equal(q.lines[0].price,49000);
+  assert.equal((await call('quote',{kind:'DINE_IN',items:[{id:'M13',qty:1,topping:'Thêm đào'}]})).status,400);
+  const cfg=(await good('manage',undefined,admin)).config;
+  assert.equal(cfg.deposit,before.deposit);assert.equal(cfg.bank,before.bank);assert.equal(cfg.account,before.account);
+  await good('manage',{action:'product-toppings',id:'M13',reset:true},admin);
+  assert.ok((await good('bootstrap')).products.find(p=>p.id==='M13').customization.toppings.some(t=>t.name==='Thêm đào'));
+});

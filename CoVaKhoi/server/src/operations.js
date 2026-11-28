@@ -15,6 +15,7 @@ import {
   phoneNumber,
 } from './common.js';
 import { config } from './seed.js';
+import { menuPolicy, saveProductToppings } from './menu-options.js';
 import { period, publicTables } from './booking.js';
 import { showPayment, balance } from './payments.js';
 export const cleanUser = u =>
@@ -81,10 +82,11 @@ export async function workplace(tx, u, compact = false) {
   };
 }
 export async function adminData(tx, compact = false) {
+  const cfg=await config(tx);
   return {
     gmail: await gmailStatus(tx),
-    config: await config(tx),
-    products: await tx.all('SELECT * FROM products ORDER BY id'),
+    config: cfg,
+    products: (await tx.all('SELECT * FROM products ORDER BY id')).map(p=>({...p,customization:menuPolicy(p,cfg)})),
     ingredients: await tx.all('SELECT * FROM ingredients ORDER BY name'),
     stocklog: compact ? [] : await tx.all('SELECT * FROM stocklog ORDER BY created DESC LIMIT 250'),
     users: (await tx.all('SELECT * FROM users ORDER BY created DESC')).map(cleanUser),
@@ -173,6 +175,7 @@ export async function report(tx, start, end) {
 export async function adminAction(tx, u, b) {
   if (b.action === 'mail-reset' || b.action === 'mail-contact' || b.action === 'mail-notice') return saveTemplate(tx, { ...b, kind: b.action.slice(5) });
   if (b.action === 'gmail') return saveGmail(tx, b);
+  if (b.action === 'product-toppings') return saveProductToppings(tx,b);
   if (b.action === 'config') {
     const cfg = await config(tx);
     for (const k of ['brand', 'address', 'hours', 'bank', 'account', 'holder'])

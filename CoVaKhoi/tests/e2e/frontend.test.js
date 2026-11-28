@@ -259,3 +259,39 @@ test('public pages remain usable at a 390px mobile viewport', browserOptions, as
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
+
+
+test('menu customization shows only per-product options and allows editing cart line',browserOptions,async()=>{
+  const {context,page,errors}=await pageFor();
+  try{
+    await page.goto(origin+'/menu');
+    await page.getByRole('button',{name:'Thêm Espresso',exact:true}).click();
+    let modal=page.getByRole('dialog');
+    assert.equal(await modal.getByLabel('Kích cỡ').count(),0);
+    assert.equal(await modal.getByLabel('Đá',{exact:true}).count(),0);
+    assert.deepEqual(await modal.getByLabel('Topping riêng của món').locator('option').allTextContents(),['Không','Shot espresso · +5.000 ₫']);
+    await modal.getByLabel('Topping riêng của món').selectOption('Shot espresso');
+    await modal.getByRole('button',{name:/Thêm món/}).click();
+    await page.goto(origin+'/checkout');
+    await page.getByRole('button',{name:'Sửa tùy chọn',exact:true}).click();
+    modal=page.getByRole('dialog');
+    assert.equal(await modal.getByLabel('Topping riêng của món').inputValue(),'Shot espresso');
+    await modal.getByLabel('Topping riêng của món').selectOption('Không');
+    await modal.getByRole('button',{name:/Cập nhật món/}).click();
+    await page.goto(origin+'/menu');
+    await page.getByLabel('Tìm thức uống').fill('tra dao');
+    await page.getByRole('button',{name:'Thêm Trà đào cam sả',exact:true}).click();
+    modal=page.getByRole('dialog');
+    const options=await modal.getByLabel('Topping riêng của món').locator('option').allTextContents();
+    assert.ok(options.some(v=>v.includes('Thêm đào')));
+    assert.ok(options.every(v=>!v.includes('Shot espresso')));
+    await modal.getByRole('button',{name:'Đóng',exact:true}).click();
+    await page.getByLabel('Tìm thức uống').fill('banh tiramisu');
+    await page.getByRole('button',{name:'Thêm Bánh tiramisu',exact:true}).click();
+    modal=page.getByRole('dialog');
+    assert.equal(await modal.getByLabel('Topping riêng của món').count(),0);
+    assert.equal(await modal.getByLabel('Kích cỡ').count(),0);
+    assert.equal(await modal.getByLabel('Đường',{exact:true}).count(),0);
+    assert.deepEqual(errors,[]);
+  }finally{await context.close();}
+});
