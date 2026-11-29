@@ -14,6 +14,7 @@ import {
   requireThat,
 } from './common.js';
 import { config } from './seed.js';
+import { accountDeletion, sweepAccountDeletions, deletionColumns, deletionJoin, loginAllowed, assertNotDeleting } from './account-deletion.js';
 import { publicMenuProduct } from './menu-options.js';
 import { clientAddress, consumeRateLimit } from './rate-limit.js';
 import { book, publicTables, bookingAction, tableAction, period } from './booking.js';
@@ -79,7 +80,7 @@ export function api(db, notify, hasSocket) {
       }
     }
     const b = post ? await body(req) : Object.fromEntries(url.searchParams);
-    if (route === 'track' || ['login', 'register', 'captcha', 'forgot-password', 'reset-password'].includes(route)) {
+    if (route === 'track' || ['login', 'register', 'captcha', 'forgot-password', 'reset-password', 'account-deletion'].includes(route)) {
       const limit = await consumeRateLimit(db, ip + '-' + route, route === 'track' ? 100 : 35);
       if (!limit.allowed) res.setHeader('Retry-After', String(limit.retryAfter));
       requireThat(limit.allowed, 'Thử lại sau ít phút.', 429);
@@ -88,10 +89,11 @@ export function api(db, notify, hasSocket) {
       /(?:^|;\s*)ck_session=([A-F0-9]{36})(?:;|$)/
     )?.[1];
     const afterCommit = [];
+    await sweepAccountDeletions(db);
     const result = await db.transact(async tx => {
       const user = sid
         ? await tx.one(
-            'SELECT u.* FROM sessions s JOIN users u ON s.uid=u.id WHERE s.id=? AND s.expires>? AND u.active=1',
+            'SELECT u.*, '+deletionColumns+' FROM sessions s JOIN users u ON s.uid=u.id'+deletionJoin+"WHERE s.id=? AND s.expires>? AND (u.active=1 OR (u.role='CUSTOMER' AND d.state='PENDING' AND d.previous_active=1))",
             hash(sid),
             stamp
           )
@@ -161,6 +163,12 @@ export function api(db, notify, hasSocket) {
           return report(tx, b.start, b.end);
         }
       } else {
+        if(route==='account-deletion') {
+          const outcome=await accountDeletion(tx,user,b,afterCommit);
+          if(outcome.logout) res.setHeader('Set-Cookie',sessionCookie('',0));
+          return outcome;
+        }
+        if(!['logout','login','register','captcha','forgot-password','reset-password','password','track','quote','webhooks/sepay'].includes(route)) assertNotDeleting(user);
         if (route === 'webhooks/sepay') return webhook(tx, b, req.headers.authorization);
         if (route === 'seat') return selectSeat(tx, b, user);
         if (route === 'track') return track(tx, b);
@@ -179,7 +187,7 @@ export function api(db, notify, hasSocket) {
         }
         if (route === 'reset-password') {
           const target = await tx.one(
-            "SELECT u.*, r.digest AS reset_digest FROM password_resets r JOIN users u ON u.id=r.uid WHERE u.email=? AND r.expires>? AND u.active=1 AND u.role='CUSTOMER'",
+            "SELECT u.*, r.digest AS reset_digest FROM password_resets r JOIN users u ON u.id=r.uid"+deletionJoin+"WHERE u.email=? AND r.expires>? AND u.role='CUSTOMER' AND (u.active=1 OR (d.state='PENDING' AND d.previous_active=1))",
             emailAddress(b.email), stamp
           );
           requireThat(target, 'Mã khôi phục sai hoặc đã hết hạn.');
@@ -190,6 +198,7 @@ export function api(db, notify, hasSocket) {
           await tx.run('DELETE FROM sessions WHERE uid=?', target.id);
           await tx.run('DELETE FROM password_resets WHERE uid=?', target.id);
           await tx.run('DELETE FROM member_contact_changes WHERE uid=?', target.id);
+          await tx.run('DELETE FROM account_delete_codes WHERE uid=?', target.id);
           afterCommit.push(await preparePasswordNotice(tx, target.email));
           return { ok: true };
         }
@@ -198,7 +207,7 @@ export function api(db, notify, hasSocket) {
           const attempts = await tx.one('SELECT failures FROM login_failures WHERE email=?', email);
           if ((route === 'register' || attempts?.failures > 5) && !(await verifyCaptcha(tx, b)))
             return { authError: 'Vui lòng nhập CAPTCHA mới.', captchaRequired: true };
-          let person = await tx.one('SELECT * FROM users WHERE email=?', email);
+          let person = await tx.one('SELECT u.*, '+deletionColumns+' FROM users u'+deletionJoin+'WHERE u.email=?', email);
           if (route === 'register') {
             requireThat(typeof b.password === 'string' && b.password === b.confirmPassword, 'Mật khẩu nhập lại chưa khớp.');
             requireThat(!person, 'Email đã đăng ký.', 409);
@@ -214,7 +223,7 @@ export function api(db, notify, hasSocket) {
               created: now(),
             };
             await tx.add('users', person);
-          } else if (!person?.active || typeof b.password !== 'string' || b.password.length > 128 ||
+          } else if (!loginAllowed(person) || typeof b.password !== 'string' || b.password.length > 128 ||
                      !passwordMatches(b.password.trim(), person.passhash)) {
             await tx.run('INSERT INTO login_failures (email,failures) VALUES (?,1) ON CONFLICT (email) DO UPDATE SET failures=login_failures.failures+1', email);
             return { authError: 'Email hoặc mật khẩu chưa đúng.', captchaRequired: (attempts?.failures || 0) + 1 > 5 };
@@ -249,6 +258,7 @@ export function api(db, notify, hasSocket) {
           );
           await tx.run('DELETE FROM password_resets WHERE uid=?', user.id);
           await tx.run('DELETE FROM member_contact_changes WHERE uid=?', user.id);
+          await tx.run('DELETE FROM account_delete_codes WHERE uid=?', user.id);
           if (user.role === 'CUSTOMER') afterCommit.push(await preparePasswordNotice(tx, user.email));
           await tx.run('DELETE FROM sessions WHERE uid=? AND id<>?', user.id, hash(sid));
           return { ok: true };
@@ -354,7 +364,10 @@ export function api(db, notify, hasSocket) {
       requireThat(false, 'API không tồn tại.', 404);
     }, post && !['track', 'quote'].includes(route));
     // Notifications use no transaction after commit and cannot undo an accepted password change.
-    for (const send of afterCommit) await send();
+    for (const send of afterCommit) {
+      const sent=await send();
+      if(route==='account-deletion') result.noticeSent=sent;
+    }
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     requireThat(!result.otpError, result.otpError);

@@ -55,7 +55,7 @@ export async function recordOtpFailure(tx, kind, uid) {
     kind, uid
   );
   if (failures >= 5) {
-    const table = kind === 'reset' ? 'password_resets' : 'member_contact_changes';
+    const table = kind === 'reset' ? 'password_resets' : kind === 'delete' ? 'account_delete_codes' : 'member_contact_changes';
     await tx.run('DELETE FROM ' + table + ' WHERE uid=?', uid);
   }
   return { otpError: 'Mã xác nhận sai hoặc đã hết hạn.' };
@@ -68,7 +68,7 @@ function remainingSeconds(previous, seconds) {
 
 export async function requestReset(tx, email) {
   const mail = await gmail(tx);
-  const user = await tx.one("SELECT id FROM users WHERE email=? AND role='CUSTOMER' AND active=1", email);
+  const user = await tx.one("SELECT u.id FROM users u LEFT JOIN account_deletions d ON d.uid=u.id WHERE u.email=? AND u.role='CUSTOMER' AND (u.active=1 OR (d.state='PENDING' AND d.previous_active=1))", email);
   const { otpResendSeconds } = await config(tx);
   if (!user) return otpResendSeconds;
   const previous = await tx.one('SELECT created FROM password_resets WHERE uid=?', user.id);
@@ -136,4 +136,31 @@ export async function requestContactChange(tx, user, email, phone) {
   });
   await deliver(user.email, oldCode, 'email hiện tại');
   if (newCode) await deliver(email, newCode, 'email mới');
+}
+
+
+export async function requestDeletionCode(tx,user) {
+  const {otpResendSeconds}=await config(tx);
+  const previous=await tx.one('SELECT created FROM account_delete_codes WHERE uid=?',user.id);
+  const remaining=remainingSeconds(previous,otpResendSeconds);
+  if(remaining)return remaining;
+  const token=otp(), stamp=now();
+  const mail=await gmail(tx);
+  await tx.run('DELETE FROM account_delete_codes WHERE uid=?',user.id);
+  await tx.run("DELETE FROM email_otp_attempts WHERE kind='delete' AND uid=?",user.id);
+  await tx.add('account_delete_codes',{uid:user.id,email:user.email,digest:hash(user.id+':delete:'+token),created:stamp,expires:new Date(Date.now()+15*60000).toISOString()});
+  await deliver(mail,{subject:'Cỏ & Khói · Xác nhận yêu cầu xóa tài khoản',body:'Mã xác nhận xóa tài khoản: {{otp}}\nMã có hiệu lực trong 15 phút. Nếu không phải bạn, bỏ qua thư này và đổi mật khẩu. Chỉ khi xác nhận mã, thời hạn chờ 10 ngày mới bắt đầu.'},user.email,{otp:token});
+  return otpResendSeconds;
+}
+export async function prepareDeletionNotice(tx,email,deadline) {
+  let mail;
+  try {mail=await gmail(tx);} catch {return async()=>false;}
+  return async()=>{
+    let timer;
+    try{
+      await Promise.race([deliver(mail,{subject:'Cỏ & Khói · Tài khoản đang chờ xóa',body:'Đã ghi nhận yêu cầu xóa tài khoản. Hạn hủy: '+new Date(deadline).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'long',timeStyle:'short'})+' (giờ Việt Nam).\nNếu yêu cầu do nhầm lẫn hoặc người khác thực hiện, hãy đăng nhập, đổi mật khẩu nếu cần và chọn Hủy yêu cầu xóa tài khoản trước hạn. Nếu không đăng nhập được, hãy liên hệ quán.'},email),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('DELETION_NOTICE_TIMEOUT')),8000);})]);
+      return true;
+    }catch{console.warn('DELETION_NOTICE_UNAVAILABLE');return false;}
+    finally{clearTimeout(timer);try{mail.close?.();}catch{}}
+  };
 }

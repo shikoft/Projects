@@ -103,7 +103,7 @@ export async function createOrder(tx, user, b, pos = false) {
   const customer = pos
     ? b.memberEmail
       ? await tx.one(
-          "SELECT * FROM users WHERE email=? AND role='CUSTOMER' AND active=1",
+          "SELECT * FROM users WHERE email=? AND role='CUSTOMER' AND active=1 AND NOT EXISTS (SELECT 1 FROM account_deletions d WHERE d.uid=users.id)",
           line(b.memberEmail, 140).toLowerCase()
         )
       : null

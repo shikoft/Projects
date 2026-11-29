@@ -610,3 +610,65 @@ test('menu: admin configures one SKU independently, validates real stock and res
   await good('manage',{action:'product-toppings',id:'M13',reset:true},admin);
   assert.ok((await good('bootstrap')).products.find(p=>p.id==='M13').customization.toppings.some(t=>t.name==='Thêm đào'));
 });
+
+
+test('account deletion: password + email OTP, ten-day hold, cancellation, expiry and staff authorization',async()=>{
+  const email='delete-customer@example.test',password='delete-test-123';
+  const fresh=await call('register',{...(await testCaptcha()),email,password,confirmPassword:password,name:'Delete customer',phone});
+  assert.equal(fresh.status,200);
+  let session=fresh.cookie;const uid=fresh.data.user.id;
+  const req={action:'request-code',current:password};
+  assert.equal((await call('account-deletion',req)).status,401);
+  assert.equal((await call('account-deletion',{...req,current:'wrong'},session)).status,403);
+  await good('account-deletion',req,session);
+  const mail=()=>readFile(join(dir,'mail.jsonl'),'utf8').then(x=>x.trim().split('\n').map(JSON.parse));
+  const first=(await mail()).findLast(m=>m.to===email&&m.subject.includes('Xác nhận yêu cầu xóa'));
+  const code=first.text.match(/\b\d{6}\b/)[0];
+  const confirm={action:'confirm',current:password,confirm:'XOA',code};
+  assert.equal((await call('account-deletion',{...confirm,code:code==='000000'?'111111':'000000'},session)).status,400);
+  const at=Date.now();
+  const pending=await good('account-deletion',confirm,session);
+  assert.equal(pending.state,'PENDING');assert.ok(Date.parse(pending.deadline)>=at+864000000);
+  assert.ok(Date.parse(pending.deadline)<Date.now()+864000000+2000);
+  assert.equal((await good('bootstrap',undefined,session)).user,null);
+  assert.equal((await call('manage',{action:'user-active',id:uid,active:true},admin)).status,409);
+  const relog=await call('login',{email,password});assert.equal(relog.status,200);assert.equal(relog.data.user.deletionState,'PENDING');session=relog.cookie;
+  assert.equal((await call('topup',{amount:50000},session)).status,409);
+  assert.equal((await call('orders',delivery(),session)).status,409);
+  assert.equal((await call('account-deletion',{action:'admin-request',id:uid,current:pass,confirm:'XOA'},staff)).status,403);
+  await good('account-deletion',{action:'cancel',current:password},session);
+  assert.equal((await good('bootstrap',undefined,session)).user.deletionState,undefined);
+  // Prevent deletion of real outstanding value.
+  const db=new DatabaseSync(join(dir,'cafe.sqlite'));
+  try {
+    db.prepare('INSERT INTO ledger (id,uid,kind,delta,reference,created) VALUES (?,?,?,?,?,?)').run('DELETE-WALLET',uid,'WALLET',10000,'delete-test-wallet',isoAt(0));
+    assert.equal((await call('account-deletion',req,session)).status,409);
+    db.prepare('DELETE FROM ledger WHERE id=?').run('DELETE-WALLET');
+  }finally{db.close();}
+  const adminPending=await good('account-deletion',{action:'admin-request',id:uid,current:pass,confirm:'XOA'},admin);
+  assert.equal(adminPending.state,'PENDING');
+  await good('health');
+  assert.equal((await good('manage',undefined,admin)).users.find(u=>u.id===uid).deletionState,'PENDING');
+  // Advance only this isolated fixture to exercise expiration, not production.
+  const d=new DatabaseSync(join(dir,'cafe.sqlite'));
+  try{d.prepare('UPDATE account_deletions SET deadline=?,retry_at=? WHERE uid=?').run(isoAt(-2000),isoAt(-2000),uid);}finally{d.close();}
+  await good('health');
+  const archived=(await good('manage',undefined,admin)).users.find(u=>u.id===uid);
+  assert.equal(archived.deletionState,'DELETED');assert.equal(archived.active,0);
+  assert.notEqual(archived.email,email);assert.equal(archived.phone,'');
+  assert.equal((await call('login',{email,password})).status,401);
+  const reuse=await call('register',{...(await testCaptcha()),email,password,confirmPassword:password,name:'New account',phone});
+  assert.equal(reuse.status,200);assert.notEqual(reuse.data.user.id,uid);
+  await good('manage',{action:'staff',name:'Deletion staff',email:'delete-staff@example.test',password:pass},admin);
+  const worker=(await good('manage',undefined,admin)).users.find(u=>u.email==='delete-staff@example.test');
+  const workerSession=await login(worker.email);
+  await good('shift',{action:'open',amount:10000},workerSession);
+  const delWorker={action:'admin-request',id:worker.id,current:pass,confirm:'XOA'};
+  assert.equal((await call('account-deletion',delWorker,admin)).status,409);
+  await good('shift',{action:'close',amount:10000},workerSession);
+  assert.equal((await good('account-deletion',delWorker,admin)).state,'DELETED');
+  assert.equal((await good('bootstrap',undefined,workerSession)).user,null);
+  assert.equal((await call('manage',{action:'user-active',id:worker.id,active:true},admin)).status,409);
+  const administrator=(await good('bootstrap',undefined,admin)).user;
+  assert.equal((await call('account-deletion',{...delWorker,id:administrator.id},admin)).status,403);
+});

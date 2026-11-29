@@ -1,4 +1,5 @@
 import { expireBookings } from './expiry.js';
+import { sweepAccountDeletions } from './account-deletion.js';
 import http from 'node:http';
 import { existsSync, statSync, createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +16,7 @@ await db.transact(async tx => {
 });
 await db.transact(expireBookings);
 setInterval(() => db.transact(expireBookings).catch(console.error), 1000).unref();
+setInterval(()=>sweepAccountDeletions(db).catch(error=>console.error(error.name,'ACCOUNT_DELETION_SWEEP_FAILED')),60000).unref();
 const root = fileURLToPath(new URL('../../client/', import.meta.url));
 const site = resolve(root, 'dist');
 const mime = {

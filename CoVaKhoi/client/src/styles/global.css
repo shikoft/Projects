@@ -1968,3 +1968,9 @@ body, body :not(.hero):not(.hero *) {
 .menu-extra-editor{display:grid;gap:10px;border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0;margin:0;}
 .menu-extra-editor legend{font-size:13px;font-weight:600;color:var(--muted);padding:0 6px;}
 .cartline .textlink{display:block;margin-top:6px;font-size:12px;}
+
+
+.account-danger{margin-top:20px;border-color:#ca9a98;}
+.account-danger h2,.danger-link{color:#922c2c;}
+.danger-action{background:#fff4f3!important;border:1px solid #ba6d67!important;color:#8a2825!important;}
+.danger-action:hover:not(:disabled){background:#f9dcda!important;}

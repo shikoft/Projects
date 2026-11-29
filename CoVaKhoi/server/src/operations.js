@@ -18,9 +18,10 @@ import { config } from './seed.js';
 import { menuPolicy, saveProductToppings } from './menu-options.js';
 import { period, publicTables } from './booking.js';
 import { showPayment, balance } from './payments.js';
+import { deletionColumns, deletionJoin } from './account-deletion.js';
 export const cleanUser = u =>
   u
-    ? { id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, active: u.active }
+    ? { id: u.id, name: u.name, email: u.email, phone: u.phone, role: u.role, active: u.active, ...(u.deletion_state?{deletionState:u.deletion_state,deletionDue:u.deletion_due}:{}) }
     : null;
 export async function account(tx, u, compact = false) {
   const cfg = await config(tx);
@@ -89,7 +90,7 @@ export async function adminData(tx, compact = false) {
     products: (await tx.all('SELECT * FROM products ORDER BY id')).map(p=>({...p,customization:menuPolicy(p,cfg)})),
     ingredients: await tx.all('SELECT * FROM ingredients ORDER BY name'),
     stocklog: compact ? [] : await tx.all('SELECT * FROM stocklog ORDER BY created DESC LIMIT 250'),
-    users: (await tx.all('SELECT * FROM users ORDER BY created DESC')).map(cleanUser),
+    users: (await tx.all('SELECT u.*, '+deletionColumns+' FROM users u'+deletionJoin+'ORDER BY u.created DESC')).map(cleanUser),
     rewards: await tx.all('SELECT * FROM rewards ORDER BY points'),
     expenses: compact ? [] : await tx.all('SELECT * FROM expenses ORDER BY created DESC'),
     promos: await tx.all('SELECT * FROM promos ORDER BY startat DESC'),
@@ -340,6 +341,7 @@ export async function adminAction(tx, u, b) {
   } else if (b.action === 'user-active') {
     const person = await tx.one('SELECT * FROM users WHERE id=?', b.id);
     requireThat(person && person.role !== 'ADMIN', 'Không thể đổi trạng thái quản trị viên.');
+    requireThat(!(await tx.one('SELECT uid FROM account_deletions WHERE uid=?',person.id)),'Tài khoản đang chờ xóa hoặc đã xóa. Dùng chức năng quản lý yêu cầu xóa.',409);
     await tx.run('UPDATE users SET active=? WHERE id=?', b.active ? 1 : 0, b.id);
     await tx.run('DELETE FROM sessions WHERE uid=?', b.id);
   } else if (b.action === 'schedule') {

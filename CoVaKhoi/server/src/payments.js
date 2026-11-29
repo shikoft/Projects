@@ -100,15 +100,19 @@ export async function refund(tx, p) {
   if (!p) return;
   if (p.state === 'PENDING') return tx.run("UPDATE payments SET state='VOID' WHERE id=?", p.id);
   if (p.state !== 'PAID') return;
+  let manualWallet=false;
   if (p.purpose === 'ORDER') {
     const o = await tx.one('SELECT * FROM orders WHERE id=?', p.target);
-    if (p.method === 'WALLET') await postLedger(tx, o.uid, 'WALLET', p.amount, 'refund-' + p.id);
+    if(p.method==='WALLET') {
+      manualWallet=!!(await tx.one("SELECT uid FROM account_deletions WHERE uid=? AND state='DELETED'",o.uid));
+      if(!manualWallet) await postLedger(tx,o.uid,'WALLET',p.amount,'refund-'+p.id);
+    }
     const earned = await tx.one('SELECT delta FROM ledger WHERE reference=?', 'earn-' + o.id);
     if (earned) await postLedger(tx, o.uid, 'POINTS', -earned.delta, 'reverse-' + o.id);
   }
   await tx.run(
     'UPDATE payments SET state=? WHERE id=?',
-    p.method === 'WALLET' || p.amount === 0 ? 'REFUNDED' : 'REFUND_DUE',
+    (p.method === 'WALLET' && !manualWallet) || p.amount === 0 ? 'REFUNDED' : 'REFUND_DUE',
     p.id
   );
 }

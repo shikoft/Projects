@@ -259,3 +259,22 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   expires TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_rate_limits_expiry ON rate_limits (expires);
+
+CREATE TABLE IF NOT EXISTS account_deletions (
+  uid TEXT PRIMARY KEY REFERENCES users(id),
+  state TEXT NOT NULL CHECK (state IN ('PENDING','DELETED')),
+  requested TEXT NOT NULL,
+  deadline TEXT NOT NULL,
+  previous_active INTEGER NOT NULL,
+  requested_by TEXT NOT NULL,
+  retry_at TEXT NOT NULL,
+  deleted_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS account_deletions_due ON account_deletions(state, deadline, retry_at);
+CREATE TABLE IF NOT EXISTS account_delete_codes (
+  uid TEXT PRIMARY KEY REFERENCES users(id),
+  email TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  created TEXT NOT NULL,
+  expires TEXT NOT NULL
+);

@@ -2,15 +2,36 @@
   "framework": null,
   "buildCommand": "npm run db:generate && npm run build",
   "outputDirectory": "client/dist",
-  "regions": ["sin1"],
+  "regions": [
+    "sin1"
+  ],
   "functions": {
-    "api/handler.js": { "regions": ["sin1"], "maxDuration": 60, "includeFiles": "{server/schema.sql,mock-api/db.json,server/src/bank-codes.json,node_modules/svg-captcha/fonts/**,node_modules/.prisma/client/**}" }
+    "api/handler.js": {
+      "regions": [
+        "sin1"
+      ],
+      "maxDuration": 60,
+      "includeFiles": "{server/schema.sql,mock-api/db.json,server/src/bank-codes.json,node_modules/svg-captcha/fonts/**,node_modules/.prisma/client/**}"
+    }
   },
   "rewrites": [
-    { "source": "/api/webhooks/sepay", "destination": "/api/handler?operation=webhooks/sepay" },
-    { "source": "/api/:operation", "destination": "/api/handler?operation=:operation" },
-    { "source": "/((?!api/).*)", "destination": "/index.html" }
+    {
+      "source": "/api/webhooks/sepay",
+      "destination": "/api/handler?operation=webhooks/sepay"
+    },
+    {
+      "source": "/api/:operation",
+      "destination": "/api/handler?operation=:operation"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/health",
+      "schedule": "15 0 * * *"
+    }
   ]
 }
-
-

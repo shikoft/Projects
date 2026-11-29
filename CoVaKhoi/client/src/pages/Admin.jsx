@@ -17,6 +17,7 @@ import {
 } from '../components/Common.jsx';
 import { Staff } from './Staff.jsx';
 import ProductOptionsEditor from '../components/ProductOptionsEditor.jsx';
+import { AdminAccountDeletion } from '../components/AccountDeletion.jsx';
 const sections = [
   'Tổng quan',
   'Vận hành',
@@ -269,6 +270,7 @@ export default function Admin() {
     [memberQuery, setMemberQuery] = useState(''),
     [productQuery, setProductQuery] = useState(''),
     [optionsFor,setOptionsFor]=useState(null),
+    [deletionTarget,setDeletionTarget]=useState(null),
     [spec, E] = useState(null),
     task = useTask();
   if (!data) return <p className="wrap section">{error || 'Đang tải quản trị…'}</p>;
@@ -490,16 +492,13 @@ export default function Admin() {
                 columns={['Tên', 'Email', 'Vai trò', 'Trạng thái']} resetKey={workerQuery} label="nhân viên"
                 rows={workers.filter(u => matchesPerson(u, workerQuery)).map(u => [
                   u.name,
-                  u.email,
+                  u.deletionState==='DELETED'?'—':u.email,
                   label(u.role),
-                  u.role === 'ADMIN' ? (
-                    'Đang hoạt động'
-                  ) : (
-                    <button
-                      onClick={() => action({ action: 'user-active', id: u.id, active: !u.active })}
-                    >
-                      {u.active ? 'Khóa tài khoản' : 'Kích hoạt'}
-                    </button>
+                  u.role==='ADMIN'?'Đang hoạt động':u.deletionState==='DELETED'?'Đã xóa':(
+                    <div className="actionrow">
+                      <button onClick={()=>action({action:'user-active',id:u.id,active:!u.active})}>{u.active?'Khóa tài khoản':'Kích hoạt'}</button>
+                      <button className="danger-action" onClick={()=>setDeletionTarget(u)}>Xóa tài khoản</button>
+                    </div>
                   ),
                 ])}
               />
@@ -549,10 +548,14 @@ export default function Admin() {
                   value={memberQuery} onChange={e => setMemberQuery(e.target.value)} />
               </label>
               <DataTable
-                columns={['Họ tên', 'Email', 'Điện thoại']} resetKey={memberQuery} label="thành viên"
+                columns={['Họ tên', 'Email', 'Điện thoại','Trạng thái / xử lý']} resetKey={memberQuery} label="thành viên"
                 rows={data.users
                   .filter(u => u.role === 'CUSTOMER' && matchesPerson(u, memberQuery))
-                  .map(u => [u.name, u.email, u.phone])}
+                  .map(u => [u.name,u.deletionState==='DELETED'?'—':u.email,u.phone||'—',
+                    u.deletionState==='DELETED'?'Đã xóa':<div className="actionrow">
+                      {u.deletionState==='PENDING'?<span>Chờ xóa · {dt(u.deletionDue)}</span>:<span>{u.active?'Hoạt động':'Đã khóa'}</span>}
+                      <button className={u.deletionState==='PENDING'?'':'danger-action'} onClick={()=>setDeletionTarget(u)}>{u.deletionState==='PENDING'?'Hủy yêu cầu':'Xóa tài khoản'}</button>
+                    </div>])}
               />
               <h3>Phản hồi khách hàng</h3>
               <RemoteDataTable resource="admin-feedback"
@@ -715,6 +718,7 @@ export default function Admin() {
           )}
         </div>
       </div>
+      {deletionTarget&&<AdminAccountDeletion target={deletionTarget} close={()=>setDeletionTarget(null)} done={r=>{toast(r.noticeSent===false?'Đã lưu yêu cầu, nhưng email thông báo chưa gửi được.':'Đã lưu thay đổi tài khoản.');window.dispatchEvent(new Event('ck-refresh'));}}/>}
       {spec && <Editor spec={spec} close={() => E(null)} done={done} />}
       {optionsFor && <ProductOptionsEditor p={optionsFor} ingredients={data.ingredients} close={()=>setOptionsFor(null)} done={done}/>}
     </main>

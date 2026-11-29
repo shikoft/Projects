@@ -86,7 +86,7 @@ export default function Auth({ close }) {
         const { user } = await api(mode, { ...body, email, remember, captchaKey: challenge?.key });
         localStorage.removeItem(hint(email));
         location.href = user.role === 'ADMIN' ? '/admin' : user.role === 'CUSTOMER'
-          ? (['/staff', '/admin'].includes(location.pathname) ? '/account' : location.pathname) : '/staff';
+          ? (user.deletionState==='PENDING'||['/staff', '/admin'].includes(location.pathname) ? '/account' : location.pathname) : '/staff';
       } catch (e) {
         if (mode === 'login' && e.captchaRequired !== undefined) {
           setRequired(e.captchaRequired);

@@ -17,6 +17,7 @@ import {
 } from '../components/Common.jsx';
 import { PagedList, useRemotePage, PageBar } from '../components/Pagination.jsx';
 import FeedbackForm from '../components/FeedbackForm.jsx';
+import { AccountDeletion } from '../components/AccountDeletion.jsx';
 import { Customize } from '../components/Shop.jsx';
 import { describeLine } from '../menu.js';
 const storeReceipt = (id, phone) => {
@@ -549,6 +550,7 @@ export function Account() {
     return (
       <main className="wrap section">
         <h1>Tài khoản</h1>
+        {new URLSearchParams(location.search).get('deletion')==='scheduled'&&<p className="panel">Đã ghi nhận yêu cầu xóa sau 10 ngày. Đăng nhập lại nếu muốn hủy. {new URLSearchParams(location.search).get('notice')==='failed'?'Email thông báo chưa gửi được.':''}</p>}
         <button className="primary" onClick={login}>
           Đăng nhập thành viên
         </button>
@@ -563,6 +565,7 @@ export function Account() {
         </a>
       </main>
     );
+  if(boot.user.deletionState==='PENDING') return <main className="wrap section standalone"><h1>{boot.user.name}</h1><AccountDeletion user={boot.user}/></main>;
   return <Member />;
 }
 function Member() {
@@ -707,6 +710,7 @@ function Member() {
           <FeedbackForm onSuccess={() => { toast('Đã gửi góp ý.'); window.dispatchEvent(new Event('ck-refresh')); }} />
         </div>
       </div>
+      <AccountDeletion user={data.user}/>
       {pay && (
         <Modal title="Nạp ví thành viên" onClose={() => P(null)}>
           <Payment p={selectedPay.data?.id === pay.id ? selectedPay.data : pay} />

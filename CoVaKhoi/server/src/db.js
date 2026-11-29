@@ -59,7 +59,11 @@ export async function openDatabase() {
         await tx.run('SELECT pg_advisory_xact_lock(193481307)');
         const existing = await tx.one("SELECT to_regclass('gate')::text AS name");
         const gate = existing?.name ? await tx.one("SELECT version FROM gate WHERE id='store'") : null;
-        if (gate?.version === schemaVersion) return;
+        if (gate?.version === schemaVersion) {
+          // Additive, idempotent migration; keep version 1 readable by prior builds.
+          for (const statement of statements.filter(s => /^CREATE (TABLE|INDEX) IF NOT EXISTS account_(deletions|delete_codes)/.test(s))) await tx.run(statement);
+          return;
+        }
         if (gate?.version > schemaVersion) throw new Error('DATABASE_SCHEMA_VERSION_UNSUPPORTED');
         for (const statement of statements) await tx.run(statement);
         await tx.run("INSERT INTO gate VALUES ('store',0) ON CONFLICT (id) DO NOTHING");

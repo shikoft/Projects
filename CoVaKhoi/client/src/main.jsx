@@ -331,6 +331,7 @@ function App() {
               Đăng xuất
             </button>
           </div>
+          {boot.user.role==='CUSTOMER'&&<a className="danger-link" href="/account#delete-account">{boot.user.deletionState==='PENDING'?'Hủy yêu cầu xóa tài khoản':'Xóa tài khoản'}</a>}
           <details>
             <summary>Đổi mật khẩu</summary>
             <form
