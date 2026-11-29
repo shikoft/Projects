@@ -136,3 +136,16 @@ Chạy các lệnh trong [Kiểm thử](docs/Kiem-thu.md), ghi kết quả của
 `npm run backup` tạo bản sao trong `backups/`: SQLite dùng `VACUUM INTO`; PostgreSQL dùng `pg_dump` và cần PostgreSQL client trên máy chạy. Với DB được quản lý, cấu hình thêm tham số kết nối mà nhà cung cấp yêu cầu và kiểm tra khôi phục vào database trống trước khi sử dụng bản sao để phục hồi.
 
 Khôi phục SQLite bằng cách dừng server, đặt snapshot vào thư mục dữ liệu mới, đổi tên thành `cafe.sqlite` và đặt `DATA_DIR` tới thư mục đó. Với PostgreSQL, dùng `pg_restore` vào database trống rồi trỏ ứng dụng tới DB đã khôi phục. Không phục hồi đè trực tiếp vào môi trường đang phục vụ.
+
+
+## Demo cục bộ với tài khoản dễ nhớ
+
+Chạy `npm ci`, sau đó `npm run demo` (Node.js 24). Mở địa chỉ localhost do terminal in ra. Mỗi lần chạy tạo một SQLite mới trong thư mục tạm của hệ điều hành, giữ nguyên database của website online và không dùng các khóa Gmail/SePay thật.
+
+| Vai trò | Email | Mật khẩu demo |
+| --- | --- | --- |
+| Admin | admin@covakhoi.local | admin123 |
+| Staff (nhân viên) | staff@covakhoi.local | staff123 |
+| Customer (khách hàng) | customer@covakhoi.local | customer123 |
+
+Email OTP được mô phỏng và ghi vào file `mail.jsonl` trong thư mục demo. Không sử dụng tài khoản hoặc mật khẩu này trên Vercel/Production. Các giao dịch ngân hàng thật không được thực hiện. Dừng máy chủ bằng Ctrl+C.
